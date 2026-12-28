@@ -14,6 +14,8 @@ struct bt_state {
 };
 extern volatile struct bt_state bt;
 
+int bt_voice_flow(void);          /* % de la voz que llega; -1: canal cerrado */
+
 /* Las pone main.c. Se llaman desde las tareas de Bluetooth: deben ser breves.
  * El audio va a 8 kHz mono. */
 void on_phone_audio(const int16_t *x, int n, bool call);

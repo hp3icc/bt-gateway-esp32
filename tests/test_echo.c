@@ -253,6 +253,7 @@ void bt_tick(void) {}
 void bt_forget(void) {}
 void bt_pair(void) { pairs++; }
 int bt_pairing(void) { return 0; }
+int bt_voice_flow(void) { return bt.sco ? 100 : -1; }
 void bt_report(void) {}
 void bt_listening(bool begin) {}
 

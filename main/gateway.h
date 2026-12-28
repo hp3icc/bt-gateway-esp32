@@ -13,6 +13,8 @@ struct gateway_status {
     int brightness;
     /* para saber que falla con cada telefono: dBFS del ultimo segundo */
     int call_level, music_level;
+    bool wide;                            /* voz de alta calidad (mSBC) */
+    int flow;                             /* como bt_voice_flow() */
     bool mic_refused;                     /* no abrio el microfono al pedirlo */
     int pairing;                          /* como bt_pairing() */
     int reset_in;                         /* segundos para borrar todo; 0: no */

@@ -1,6 +1,6 @@
-e5e7970d01bc8c1a984864dfa3557a272abd4f32e82a4bfa28bdb91c43d8b923  ./bt-gateway-esp32-1.1.1-devkit-cvsd.bin
-0e5e40d999f2b55c1c9fa6d9430a2c02170a4c8fe2b998eeab380dcfa6998719  ./bt-gateway-esp32-1.1.1-devkit.bin
-229f49cd0b86e69ab92bae052b55591d13f34860569b9dad617cb1ebaf336359  ./bt-gateway-esp32-1.1.1-zum-actualizar.bin
-55596bf1d110dc9e733ab7693a2ab2e39690f4833574421cdca5f5ae00d7bc92  ./bt-gateway-esp32-1.1.1-zum-cvsd-actualizar.bin
-0d8bfa8f5f18f65c8a10e7d4da30929870f6197e19e78fdc299713db5063e5fe  ./bt-gateway-esp32-1.1.1-zum-cvsd.bin
-5a7b3a41534a0e37043f45a7ff7c27111efb0a9e037a6d6a6c6d735500a6b999  ./bt-gateway-esp32-1.1.1-zum.bin
+c3776b7f1ffd73674eebcf54f5036fa1fb175e10d04bac7cdab42c8521c40832  ./bt-gateway-esp32-1.1.2-devkit-cvsd.bin
+7c62cbc1742f5c8af6ee6456b0c09fb736f27e0ff9f0c0e239ccc3f26b6f7d1a  ./bt-gateway-esp32-1.1.2-devkit.bin
+39f693d00f92326c62492d49ba5006d0589a2a2aa479ffce06691114240ef47e  ./bt-gateway-esp32-1.1.2-zum-actualizar.bin
+38aca99c9abf6b1d1e190dc1698310de4d3933ede46b121ede4245e801429a0a  ./bt-gateway-esp32-1.1.2-zum-cvsd-actualizar.bin
+1b30dc74c6dce5ae17429bc5812e1621fbf25f46ba5ae6e3fa833d9086d20081  ./bt-gateway-esp32-1.1.2-zum-cvsd.bin
+ba13801caee708ed9af42c03f52545085a6ba83e7a9ef08d04d4a73890e406b0  ./bt-gateway-esp32-1.1.2-zum.bin

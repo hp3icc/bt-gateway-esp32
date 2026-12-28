@@ -66,7 +66,7 @@ async function tick(){try{const s=await api('status');
 put('state',s.talker?'Habla '+s.talker:s.sending?'Transmitiendo a la red':s.state=='app'?'Habla la app':s.state=='telefono'?'Enviando a la app':'Libre');
 $('detail').textContent=s.mode=='eco'?'Devuelve a la app lo que oye':s.online?'':s.problem;
 if(s.mic_refused)$('detail').textContent='El teléfono no abre el micrófono Bluetooth: la app no oye a la placa. Mira en sus ajustes el audio y los permisos de Bluetooth.';
-const db=v=>v>-90?v+' dB':'silencio';put('hfp',s.phone?'conectado':'NO',!!s.phone);put('a2dp',s.music?'conectado':'NO',!!s.music);put('mic',s.mic?'abierto':'cerrado');put('lcall',db(s.call_level));put('lmusic',db(s.music_level));
+const db=v=>v>-90?v+' dB':'silencio';put('hfp',s.phone?'conectado':'NO',!!s.phone);put('a2dp',s.music?'conectado':'NO',!!s.music);put('mic',s.mic?'abierto, voz '+(s.wide?'de alta calidad':'sencilla')+', llega el '+Math.max(0,s.flow)+' %':'cerrado',s.mic?s.flow>50:null);put('lcall',db(s.call_level));put('lmusic',db(s.music_level));
 put('mode',NAMES[s.mode]);put('net',s.mode=='eco'?'no se usa':s.online?'conectado':'sin conexión',s.mode=='eco'?null:s.online);
 put('phone',s.pairing>0?'esperando uno nuevo ('+s.pairing+' s)':s.pairing<0?'ninguno: empareja bt-gateway-esp32':!s.phone?'sin conectar':!s.keyboard?'falta el teclado':'conectado',s.phone&&s.keyboard);put('inet',s.internet?'bien':'sin respuesta',s.internet);
 if(logged!=s.logged){logged=s.logged;$('enter').hidden=!!logged;$('config').hidden=$('out').hidden=$('danger').hidden=$('phones').hidden=!logged;if(logged)load()}

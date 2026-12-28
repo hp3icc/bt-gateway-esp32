@@ -290,6 +290,25 @@ int main(void)
     on_gap(ESP_BT_GAP_PIN_REQ_EVT, &pin);
     check("con telefono, un extraño no entra con 0000", !pin_ok);
 
+    esp_hf_client_cb_param_t v = {.audio_stat.state =
+                                      ESP_HF_CLIENT_AUDIO_STATE_CONNECTED};
+    static uint8_t pcm[120];
+    on_hfp(ESP_HF_CLIENT_AUDIO_STATE_EVT, &v);    /* voz sencilla */
+    for (int i = 0; i < 133; i++) {
+        voice_in(pcm, sizeof(pcm));               /* un segundo */
+    }
+    bt_tick();
+    check("cuenta la voz sencilla que llega", bt_voice_flow() == 99 && !bt.wide);
+    check("la que sale tiene el tamaño pedido", voice_out(pcm, 120) == 120);
+    logs[0] = 0;
+    wait_s(6);
+    check("avisa una vez si el canal va vacio", bt_voice_flow() == 0 &&
+          strstr(logs, "no manda nada"));
+    v.audio_stat.state = ESP_HF_CLIENT_AUDIO_STATE_DISCONNECTED;
+    on_hfp(ESP_HF_CLIENT_AUDIO_STATE_EVT, &v);
+    bt_tick();
+    check("cerrado", bt_voice_flow() == -1);
+
     bt_forget();
     drop(A);
     check("olvidar", !nbonds && visible && pairable && bt_pairing() == -1);

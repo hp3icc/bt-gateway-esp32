@@ -113,12 +113,12 @@ static esp_err_t status(httpd_req_t *req)
              "\"phone\":%d,\"keyboard\":%d,\"mic\":%d,\"online\":%d,"
              "\"problem\":%s,\"talker\":%s,\"sending\":%d,\"internet\":%d,"
              "\"pairing\":%d,\"music\":%d,\"call_level\":%d,\"music_level\":%d,"
-             "\"mic_refused\":%d,\"logged\":%d}", esp_app_get_description()->version,
+             "\"mic_refused\":%d,\"wide\":%d,\"flow\":%d,\"logged\":%d}", esp_app_get_description()->version,
              MODE_NAMES[g.mode], g.state, g.phone, g.keyboard, g.mic,
              g.link.online, problem, talker,
              g.link.sending && !g.link.announcing, net_internet(),
              g.pairing, g.music, g.call_level, g.music_level, g.mic_refused,
-             session_of(req) >= 0);
+             g.wide, g.flow, session_of(req) >= 0);
     return answer(req, "200 OK", json);
 }
 

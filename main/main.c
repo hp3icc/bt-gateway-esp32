@@ -502,7 +502,8 @@ static void publish(void)
         .brightness = cfg.brightness,
         .reset_in = erase_in, .pairing = bt_pairing(),
         .call_level = level[0], .music_level = level[1],
-        .mic_refused = mic_refused};
+        .mic_refused = mic_refused, .wide = bt.wide,
+        .flow = bt_voice_flow()};
     if (cfg.mode == MODE_DMR) {
         snprintf(shown.where, sizeof(shown.where), "TG %" PRIu32, cfg.dmr_tg);
     } else if (cfg.mode == MODE_YSF) {

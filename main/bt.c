@@ -192,6 +192,8 @@ static void on_gap(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *p)
 static struct half down, up;
 static volatile uint32_t rx_samples, tx_samples, rx_gap_us;
 static int64_t rx_last, voice_since;
+static volatile uint32_t second_samples;
+static volatile int flow = -1;
 
 static void voice_in(const uint8_t *buf, uint32_t len)
 {
@@ -203,6 +205,7 @@ static void voice_in(const uint8_t *buf, uint32_t len)
     }
     rx_last = now;
     rx_samples += n;
+    second_samples += n;
     if (n > PACKET) {
         n = PACKET;
     }
@@ -310,6 +313,7 @@ static void on_hfp(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *p)
             rx_samples = tx_samples = rx_gap_us = 0;
             rx_last = 0;
             voice_since = esp_timer_get_time();
+            second_samples = 0;
             voice_handle = p->audio_stat.sync_conn_handle;
             esp_hf_client_register_data_callback(voice_in, voice_out);
             answered_n = asked_n;
@@ -465,8 +469,15 @@ static void on_hid(esp_hidd_cb_event_t event, esp_hidd_cb_param_t *p)
 /* --- reconexion: primero se deja la iniciativa al telefono */
 void bt_tick(void)
 {
-    static int wait;
+    static int wait, empty;
     linked_for++;
+    flow = bt.sco ? (int)(100 * second_samples / (bt.wide ? 16000 : 8000)) : -1;
+    second_samples = 0;
+    empty = flow == 0 ? empty + 1 : 0;
+    if (empty == 4) {
+        ESP_LOGE(TAG, "el microfono Bluetooth esta abierto, pero el telefono "
+                 "no manda nada por el");
+    }
     if (phone_lost_key) {
         phone_lost_key = false;
         if (known && !pair_left) {
@@ -511,6 +522,11 @@ void bt_pair(void)
     hang_up();
     visibility();
     ESP_LOGI(TAG, "visible para emparejar durante %d segundos", PAIR_TIME);
+}
+
+int bt_voice_flow(void)
+{
+    return flow;
 }
 
 int bt_pairing(void)
