@@ -20,6 +20,7 @@
 
 static const char *TAG = "red";
 
+static esp_netif_dns_info_t dns;
 static volatile bool link_up, has_ip;
 static char address[16];
 static volatile int round_trip = -1;      /* ms; -1: sin respuesta */
@@ -41,8 +42,12 @@ static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     const ip_event_got_ip_t *e = data;
     esp_ip4addr_ntoa(&e->ip_info.ip, address, sizeof(address));
+    if (dns.ip.u_addr.ip4.addr) {         /* direccion fija */
+        esp_netif_set_dns_info(e->esp_netif, ESP_NETIF_DNS_MAIN, &dns);
+    }
     has_ip = true;
-    ESP_LOGI(TAG, "direccion %s: ajustes en http://%s", address, address);
+    ESP_LOGI(TAG, "direccion %s (%s): ajustes en http://%s", address,
+             dns.ip.u_addr.ip4.addr ? "fija" : "DHCP", address);
 }
 
 /* Pregunta la hora: UDP de ida y vuelta por Internet, como DMR y YSF */
@@ -125,6 +130,11 @@ bool net_internet(void)
     return has_ip && round_trip >= 0;
 }
 
+bool net_cable(void)
+{
+    return link_up;
+}
+
 const char *net_address(void)
 {
     return has_ip ? address : "";
@@ -172,7 +182,7 @@ void net_status(void)
     }
 }
 
-void net_start(void)
+void net_start(const struct settings *s)
 {
     /* la SD comparte el bus: que no conteste */
     gpio_config_t sd = {.pin_bit_mask = 1ULL << SD_CS, .mode = GPIO_MODE_OUTPUT};
@@ -225,6 +235,21 @@ void net_start(void)
                                                on_link, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP,
                                                on_ip, NULL));
+    if (s->net_static) {
+        esp_netif_ip_info_t ip = {
+            .ip.addr = esp_ip4addr_aton(s->net_ip),
+            .netmask.addr = esp_ip4addr_aton(s->net_mask),
+            .gw.addr = esp_ip4addr_aton(s->net_gateway)};
+        dns.ip.u_addr.ip4.addr = s->net_dns[0] ? esp_ip4addr_aton(s->net_dns)
+                                               : ip.gw.addr;
+        dns.ip.type = ESP_IPADDR_TYPE_V4;
+        esp_netif_dhcpc_stop(netif);
+        if (esp_netif_set_ip_info(netif, &ip) != ESP_OK) {
+            ESP_LOGE(TAG, "la direccion fija no vale: uso DHCP");
+            dns.ip.u_addr.ip4.addr = 0;
+            esp_netif_dhcpc_start(netif);
+        }
+    }
     ESP_ERROR_CHECK(esp_eth_start(eth));
     ESP_LOGI(TAG, "W5500 listo");
     xTaskCreatePinnedToCore(helper_task, "red", 4096, NULL, 4, &helper, 1);

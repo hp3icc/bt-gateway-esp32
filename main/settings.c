@@ -10,6 +10,7 @@ const char *const MODE_NAMES[MODES] = {"eco", "app-dmr", "app-ysf"};
 const char *const SETTING_KEYS[] = {
     "mode", "callsign", "dmr_server", "dmr_port", "dmr_id", "dmr_password",
     "dmr_tg", "dmr_slot", "dmr_options", "ysf_server", "ysf_port", "ysf_dgid",
+    "net_mode", "net_ip", "net_mask", "net_gateway", "net_dns", "oled",
     "web_password", NULL};
 
 void settings_defaults(struct settings *s)
@@ -19,6 +20,79 @@ void settings_defaults(struct settings *s)
     s->dmr_slot = 2;
     strcpy(s->dmr_options, "auto");
     s->ysf_port = 42000;
+    strcpy(s->net_mask, "255.255.255.0");
+    strcpy(s->web_password, FACTORY_PASSWORD);
+}
+
+/* cuatro numeros con puntos; vacio vale 0 */
+static bool ipv4(const char *t, uint32_t *out)
+{
+    uint32_t v = 0;
+    if (!*t) {
+        *out = 0;
+        return true;
+    }
+    for (int i = 0; i < 4; i++) {
+        int n = 0, digits = 0;
+        for (; isdigit((unsigned char)*t) && digits < 3; t++, digits++) {
+            n = 10 * n + *t - '0';
+        }
+        if (!digits || n > 255 || *t != (i < 3 ? '.' : 0)) {
+            return false;
+        }
+        t += i < 3;
+        v = v << 8 | n;
+    }
+    *out = v;
+    return true;
+}
+
+static const char *address(const char *v, char *out)
+{
+    uint32_t ip;
+    if (strlen(v) > 15 || !ipv4(v, &ip)) {
+        return "debe ser como 192.168.1.50";
+    }
+    strcpy(out, v);
+    return NULL;
+}
+
+const char *settings_check(const struct settings *s)
+{
+    uint32_t ip, mask, gw, dns;
+    if (!s->net_static) {
+        return NULL;
+    }
+    ipv4(s->net_ip, &ip);
+    ipv4(s->net_mask, &mask);
+    ipv4(s->net_gateway, &gw);
+    ipv4(s->net_dns, &dns);
+    if (!ip || !mask || !gw) {
+        return "la IP fija necesita direccion, mascara y puerta de enlace";
+    }
+    if ((~mask & (~mask + 1)) || mask < 0xFF000000 || mask > 0xFFFFFFFC) {
+        return "la mascara no es valida";
+    }
+    if ((ip & mask) != (gw & mask)) {
+        return "la direccion y la puerta de enlace no son de la misma red";
+    }
+    if (ip == gw) {
+        return "la direccion no puede ser la de la puerta de enlace";
+    }
+    if (!(ip & ~mask) || (ip | mask) == 0xFFFFFFFF || ip >> 24 == 127 ||
+        ip >> 24 >= 224) {
+        return "esa direccion no se puede usar";
+    }
+    return NULL;
+}
+
+bool settings_same_net(const struct settings *a, const struct settings *b)
+{
+    return a->net_static == b->net_static &&
+           (!a->net_static || (!strcmp(a->net_ip, b->net_ip) &&
+                               !strcmp(a->net_mask, b->net_mask) &&
+                               !strcmp(a->net_gateway, b->net_gateway) &&
+                               !strcmp(a->net_dns, b->net_dns)));
 }
 
 static const char *number(const char *v, uint32_t min, uint32_t max,
@@ -135,6 +209,23 @@ const char *settings_set(struct settings *s, const char *key,
             s->ysf_dgid = n;
         }
         return bad;
+    } else if (!strcmp(key, "net_mode") || !strcmp(key, "oled")) {
+        bool net = key[0] == 'n';
+        const char *on = net ? "fija" : "girada";
+        const char *off = net ? "dhcp" : "normal";
+        if (strcmp(value, on) && strcmp(value, off)) {
+            return "opcion desconocida";
+        }
+        *(net ? &s->net_static : &s->oled_rotated) = !strcmp(value, on);
+        return NULL;
+    } else if (!strcmp(key, "net_ip")) {
+        return address(value, s->net_ip);
+    } else if (!strcmp(key, "net_mask")) {
+        return address(value, s->net_mask);
+    } else if (!strcmp(key, "net_gateway")) {
+        return address(value, s->net_gateway);
+    } else if (!strcmp(key, "net_dns")) {
+        return address(value, s->net_dns);
     } else if (!strcmp(key, "web_password")) {
         if (strlen(value) < 8) {
             return "al menos 8 caracteres";
@@ -157,6 +248,10 @@ void settings_get(const struct settings *s, const char *key,
         {"dmr_tg", NULL, s->dmr_tg}, {"dmr_slot", NULL, s->dmr_slot},
         {"dmr_options", s->dmr_options, 0}, {"ysf_server", s->ysf_server, 0},
         {"ysf_port", NULL, s->ysf_port}, {"ysf_dgid", NULL, s->ysf_dgid},
+        {"net_mode", s->net_static ? "fija" : "dhcp", 0},
+        {"net_ip", s->net_ip, 0}, {"net_mask", s->net_mask, 0},
+        {"net_gateway", s->net_gateway, 0}, {"net_dns", s->net_dns, 0},
+        {"oled", s->oled_rotated ? "girada" : "normal", 0},
         {"web_password", s->web_password, 0}};
     out[0] = 0;
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
@@ -204,8 +299,12 @@ size_t settings_json(const struct settings *s, char *out, size_t max)
         "{\"mode\":\"%s\",\"callsign\":%s,\"dmr_server\":%s,\"dmr_port\":%u,"
         "\"dmr_id\":%lu,\"dmr_tg\":%lu,\"dmr_slot\":%u,\"dmr_options\":%s,"
         "\"dmr_password_set\":%s,\"ysf_server\":%s,\"ysf_port\":%u,"
-        "\"ysf_dgid\":%u}", MODE_NAMES[s->mode], call, dmr, s->dmr_port,
+        "\"ysf_dgid\":%u,\"net_mode\":\"%s\",\"net_ip\":\"%s\","
+        "\"net_mask\":\"%s\",\"net_gateway\":\"%s\",\"net_dns\":\"%s\","
+        "\"oled\":\"%s\",\"factory_password\":%s}", MODE_NAMES[s->mode], call, dmr, s->dmr_port,
         (unsigned long)s->dmr_id, (unsigned long)s->dmr_tg, s->dmr_slot,
         options, s->dmr_password[0] ? "true" : "false", ysf, s->ysf_port,
-        s->ysf_dgid);
+        s->ysf_dgid, s->net_static ? "fija" : "dhcp", s->net_ip, s->net_mask,
+        s->net_gateway, s->net_dns, s->oled_rotated ? "girada" : "normal",
+        strcmp(s->web_password, FACTORY_PASSWORD) ? "false" : "true");
 }

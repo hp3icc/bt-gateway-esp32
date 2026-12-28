@@ -18,7 +18,7 @@
 #define IDLE_US (60 * 60 * 1000000LL)     /* una hora sin usarla */
 #define TRIES 5
 #define PENALTY_US (60 * 1000000LL)
-#define MAX_BODY 1500
+#define MAX_BODY 2500
 
 static const char *TAG = "web";
 extern const char PAGE[] asm("_binary_index_html_start");
@@ -179,7 +179,7 @@ static esp_err_t logout(httpd_req_t *req)
 static esp_err_t settings_read(httpd_req_t *req)
 {
     struct settings s;
-    char json[1100];
+    char json[1400];
     if (session_of(req) < 0) {
         return refuse(req, "401 Unauthorized", "hay que entrar");
     }
@@ -219,7 +219,12 @@ static esp_err_t settings_write(httpd_req_t *req)
     if (why[0]) {
         return refuse(req, "400 Bad Request", why);
     }
-    if (!gateway_apply(&s)) {
+    const char *wrong = settings_check(&s);
+    if (wrong) {
+        return refuse(req, "400 Bad Request", wrong);
+    }
+    bool restart = false;
+    if (!gateway_apply(&s, &restart)) {
         return refuse(req, "500 Internal Server Error", "no se pudo guardar");
     }
     for (int i = 0; changed && i < SESSIONS; i++) {
@@ -227,6 +232,21 @@ static esp_err_t settings_write(httpd_req_t *req)
             sessions[i].key[0] = 0;
         }
     }
+    return answer(req, "200 OK", restart ? "{\"restart\":true}" : "{}");
+}
+
+static esp_err_t erase(httpd_req_t *req)
+{
+    if (session_of(req) < 0) {
+        return refuse(req, "401 Unauthorized", "hay que entrar");
+    }
+    cJSON *j = body(req);
+    bool sure = cJSON_IsTrue(cJSON_GetObjectItem(j, "sure"));
+    cJSON_Delete(j);
+    if (!sure) {
+        return refuse(req, "400 Bad Request", "orden no valida");
+    }
+    gateway_erase();
     return answer(req, "200 OK", "{}");
 }
 
@@ -240,6 +260,7 @@ void web_start(void)
         {.uri = "/api/settings", .method = HTTP_GET, .handler = settings_read},
         {.uri = "/api/settings", .method = HTTP_POST,
          .handler = settings_write},
+        {.uri = "/api/erase", .method = HTTP_POST, .handler = erase},
     };
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     httpd_handle_t server;

@@ -9,8 +9,14 @@ struct gateway_status {
     int mode;
     const char *state;                    /* libre, app, telefono... */
     bool phone, keyboard, music, mic;
+    bool cable, rotated;
+    int reset_in;                         /* segundos para borrar todo; 0: no */
+    char where[32];                       /* TG o sala */
+    char address[16];
     struct link_status link;
 };
 void gateway_get(struct gateway_status *out);
 void gateway_settings(struct settings *out);
-bool gateway_apply(const struct settings *s);  /* guarda y pone en marcha */
+/* Guarda y pone en marcha. restart: cambio la red y la placa se reinicia. */
+bool gateway_apply(const struct settings *s, bool *restart);
+void gateway_erase(void);                 /* todo como de fabrica */

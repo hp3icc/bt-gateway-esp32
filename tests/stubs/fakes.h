@@ -26,7 +26,13 @@ typedef int esp_err_t;
 #define ESP_ERR_NVS_NEW_VERSION_FOUND 2
 #define ESP_ERROR_CHECK(x) ((void)(x))
 #define nvs_flash_init() 0
-#define nvs_flash_erase() 0
+int nvs_flash_erase(void);
+void nvs_flash_deinit(void);
+void esp_restart(void);
+#define ESP_ERROR_CHECK_WITHOUT_ABORT(x) ((void)(x))
+#define ESP_LOG_NONE 0
+#define ESP_LOG_ERROR 1
+#define esp_log_level_set(tag, level)
 struct app_desc {
     char version[8];
 };

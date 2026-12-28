@@ -100,12 +100,12 @@ fake_net.start()
 b = Board()
 try:
     print("--- arranque")
-    check("prueba del codec", "50 de 50" in b.wait("prueba del codec", 40))
-    check("tiene red", bool(b.wait("direccion 10.0.2.15", 20)))
-    b.key("w")
-    password = b.wait("clave: ", 5).split("clave: ")[1]
+    check("tiene red", bool(b.wait(r"10.0.2.15 \(DHCP\)", 40)))
+    check("prueba del codec", "50 de 50" in b.wait("prueba del codec", 20))
+    password = "12345678"
 
     print("--- web")
+    time.sleep(1)
     s, html = web("/")
     check("la pagina", s == 200 and html.rstrip().endswith("</html>"))
     s, st = web("/api/status")
@@ -177,6 +177,27 @@ try:
     check(f"con Internet irregular: {h[0]} s, {h[2]} huecos",
           4.8 < h[0] < 5.4 and h[2] == 0)
 
+    print("--- direccion fija")
+    s, r = web("/api/settings", {"net_mode": "fija", "net_ip": "10.0.9.15",
+                                 "net_gateway": "10.0.2.2"})
+    check(f"si esta mal, no la acepta: {r}", s == 400)
+    s, r = web("/api/settings", {
+        "net_mode": "fija", "net_ip": "10.0.2.15", "net_mask": "255.255.255.0",
+        "net_gateway": "10.0.2.2", "net_dns": "10.0.2.3",
+        "web_password": "otra clave larga"})
+    check("la acepta y avisa del reinicio", s == 200 and r.get("restart"))
+    check("se despide de YSF", bool(b.wait("reinicio", 5)) and
+          "ysf adiós" in fake_net.notes)
+    check("arranca con ella", bool(b.wait(r"10.0.2.15 \(fija\)", 40)))
+    check("y conecta", bool(b.wait("conectado a YSF", 30)))
+    password = "otra clave larga"
+    check("la contraseña de fabrica ya no vale", web(
+        "/api/login", {"password": "12345678"})[0] == 401 and
+        web("/api/login", {"password": password})[0] == 200)
+    s, r = web("/api/settings")
+    check("ya no avisa de contraseña de fabrica",
+          r["factory_password"] is False)
+
     print("--- apagar y encender")
     b.stop()
     b = Board()
@@ -202,6 +223,21 @@ try:
         web("/api/login", {"password": "x"})
     check("frena a quien prueba claves",
           web("/api/login", {"password": password})[0] == 429)
+    print("--- borrar todo")
+    check("sin entrar, no", web("/api/erase", {"sure": True})[0] == 401)
+    time.sleep(61)                    # el castigo por probar claves
+    check("vuelve a dejar entrar",
+          web("/api/login", {"password": password})[0] == 200)
+    check("pide confirmacion", web("/api/erase", {})[0] == 400)
+    check("borra", web("/api/erase", {"sure": True})[0] == 200)
+    check("reinicia con DHCP", bool(b.wait(r"\(DHCP\)", 40)))
+    time.sleep(2)
+    check("contraseña de fabrica", web(
+        "/api/login", {"password": "12345678"})[0] == 200)
+    s, r = web("/api/settings")
+    check("no queda nada", s == 200 and r["callsign"] == "" and
+          r["dmr_password_set"] is False and r["mode"] == "eco" and
+          r["factory_password"] is True)
     bad = [x for x in b.log if re.search(r"assert|Guru|abort|Backtrace", x)]
     check("sin errores internos", not bad)
 finally:

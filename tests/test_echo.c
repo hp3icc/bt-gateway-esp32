@@ -11,6 +11,7 @@
 
 #include "fakes.h"
 #define getchar() (-1)
+#define REPORT_SECONDS 10
 #include "../main/main.c"
 #undef getchar
 #define TAG VOICE_TAG
@@ -31,7 +32,8 @@
 static int fails;
 static char logs[60000];
 static int64_t now;
-static int clock_ms, end_ms, button, button_at;
+static int clock_ms, end_ms, button, button_at, button_to;
+static int erased, restarts;
 static bool key;
 static int key_down_ms, key_up_ms, opens, asked_open;
 static bool app_opens = true;             /* la app abre la voz con F11 */
@@ -58,6 +60,13 @@ void test_log(char level, const char *fmt, ...)
 }
 
 int64_t esp_timer_get_time(void) { return now; }
+int nvs_flash_erase(void) { return erased++, 0; }
+void nvs_flash_deinit(void) {}
+void esp_restart(void)
+{
+    restarts++;
+    longjmp(done, 1);
+}
 int gpio_get_level(int pin) { return pin == BUTTON ? !button : 1; }
 
 struct stream {
@@ -90,7 +99,9 @@ size_t xStreamBufferBytesAvailable(StreamBufferHandle_t s) { return s->n; }
 void xStreamBufferReset(StreamBufferHandle_t s) { s->n = 0; }
 
 #if CONFIG_BOARD_ZUM
-void net_start(void) {}
+void net_start(const struct settings *s) {}
+bool net_cable(void) { return true; }
+void oled_start(void) {}
 bool net_up(void) { return true; }
 void net_status(void) {}
 const char *net_address(void) { return ""; }
@@ -112,6 +123,7 @@ void store_load(struct settings *s)
     s->mode = net_mode;
 }
 void link_start(const struct settings *s) {}
+void link_stop(void) {}
 void link_get(struct link_status *o)
 {
     memset(o, 0, sizeof(*o));
@@ -247,7 +259,7 @@ void vTaskDelay(int ms)
     while (ms--) {
         now += 1000;
         clock_ms++;
-        button = button_at && clock_ms >= button_at;
+        button = button_at && clock_ms >= button_at && clock_ms < button_to;
         if (clock_ms >= end_ms) {
             longjmp(done, 1);
         }
@@ -284,6 +296,9 @@ static void scene(const char *name, int seconds)
     printf("--- %s\n", name);
     logs[0] = 0;
     now = 1;
+    erased = restarts = 0;
+    was_down = true;
+    pressed = 0;
     clock_ms = button = mic_n = opens = asked_open = 0;
     key = false;
     end_ms = seconds * 1000;
@@ -464,10 +479,25 @@ int main(void)
 
     talk_from = talk_to = 0;
     button_at = 5000;
-    scene("boton pulsado 5 segundos", 10);
-    check("transmite pitidos mientras se pulsa",
-          key && count("enviando pitidos") == 1 && sound() > 1.5f &&
-              sound() < 2.7f);
+    button_to = 5300;
+    scene("un toque al boton", 14);
+    check("transmite pitidos 5 segundos", !key && count("enviando pitidos") == 1
+          && sound() > 2.2f && sound() < 2.8f);
+    check("no borra nada", !erased && !restarts);
+
+    button_to = 14000;
+    scene("boton 9 segundos, y se suelta", 20);
+    check("se arrepiente a tiempo: ni borra ni transmite",
+          !erased && !restarts && count("F11 pulsada") == 0);
+
+    button_to = 30000;
+    scene("boton 10 segundos", 20);
+    check("borra todo y reinicia", erased == 1 && restarts == 1 &&
+          clock_ms > 14900 && clock_ms < 16500);
+
+    button_at = 1;
+    scene("boton pulsado desde antes de encender", 20);
+    check("no cuenta", !erased && !restarts);
 
     printf("FALLOS: %d\n", fails);
     return fails != 0;

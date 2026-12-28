@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>bt-gateway</title>
+<title>bt-gateway</title><link rel="icon" href="data:,">
 <style>
 :root{color-scheme:light dark;--fg:#1b2430;--bg:#f3f5f8;--card:#fff;--line:#d5dbe3;--soft:#5b6878;--ok:#15803d;--bad:#b42318;--main:#1d4ed8}
 @media(prefers-color-scheme:dark){:root{--fg:#e6ebf2;--bg:#10151c;--card:#1a212b;--line:#334050;--soft:#9aa8b8;--ok:#4ade80;--bad:#ff8a7a;--main:#3b6ef0}}
@@ -16,7 +16,7 @@ label{display:block;margin:0 0 12px;font-size:.92rem;color:var(--soft)}
 input,select,button{font:inherit;width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);margin-top:4px}
 button{background:var(--main);color:#fff;border:0;font-weight:600;cursor:pointer}button.plain{width:auto;background:none;color:var(--main);padding:10px 4px;margin:0}
 :focus-visible{outline:3px solid var(--main);outline-offset:2px}
-.two{display:grid;grid-template-columns:2fr 1fr;gap:0 12px}[hidden]{display:none!important}#note,#why{min-height:1.4em;margin:10px 0 0}
+h3{font-size:.95rem;margin:20px 0 10px;padding-top:16px;border-top:1px solid var(--line)}button.red{background:#b42318}.half{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.two{display:grid;grid-template-columns:2fr 1fr;gap:0 12px}[hidden]{display:none!important}#note,#why{min-height:1.4em;margin:10px 0 0}
 </style></head><body><main>
 <div class="top"><h1>bt-gateway</h1><button class="plain" id="out" hidden>Salir</button></div>
 <section aria-live="polite"><div id="state">…</div><div id="detail"></div>
@@ -24,7 +24,7 @@ button{background:var(--main);color:#fff;border:0;font-weight:600;cursor:pointer
 <section id="enter" hidden><h2>Ajustes</h2><form id="login">
 <label>Contraseña<input type="password" name="password" autocomplete="current-password" required></label>
 <button>Entrar</button><p id="why" class="bad" role="alert"></p></form></section>
-<section id="config" hidden><h2>Ajustes</h2><form id="form">
+<section id="config" hidden><h2>Ajustes</h2><p id="warn" class="bad" hidden>Esta página usa la contraseña de fábrica. Cámbiala abajo.</p><form id="form">
 <label>Modo<select name="mode"><option value="app-dmr">APP DMR</option><option value="app-ysf">APP YSF</option><option value="eco">Eco (prueba)</option></select></label>
 <label class="any">Indicativo<input name="callsign" maxlength="10" autocapitalize="characters" autocomplete="off"></label>
 <div id="dmr"><div class="two"><label>Servidor DMR<input name="dmr_server" maxlength="63" autocapitalize="off" autocomplete="off" placeholder="7141.adn.systems"></label>
@@ -37,27 +37,39 @@ button{background:var(--main);color:#fff;border:0;font-weight:600;cursor:pointer
 <div id="ysf"><div class="two"><label>Reflector YSF<input name="ysf_server" maxlength="63" autocapitalize="off" autocomplete="off"></label>
 <label>Puerto<input name="ysf_port" inputmode="numeric"></label></div>
 <label>DG-ID (0 si no hay salas)<input name="ysf_dgid" inputmode="numeric"></label></div>
+<h3>Red</h3>
+<label>Dirección<select name="net_mode"><option value="dhcp">Automática (DHCP)</option><option value="fija">Fija</option></select></label>
+<div id="fixed"><div class="half"><label>IP<input name="net_ip" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off"></label>
+<label>Máscara<input name="net_mask" inputmode="decimal" autocomplete="off"></label>
+<label>Puerta de enlace<input name="net_gateway" inputmode="decimal" placeholder="192.168.1.1" autocomplete="off"></label>
+<label>DNS (opcional)<input name="net_dns" inputmode="decimal" placeholder="8.8.8.8" autocomplete="off"></label></div></div>
+<h3>Placa</h3>
+<label>Pantalla<select name="oled"><option value="normal">Normal</option><option value="girada">Girada 180°</option></select></label>
 <label>Cambiar la contraseña de esta página (8 o más)<input type="password" name="web_password" maxlength="32" autocomplete="new-password" placeholder="sin cambios"></label>
 <button>Guardar</button><p id="note" role="status"></p></form></section>
+<section id="danger" hidden><h2>Restaurar de fábrica</h2><p>Borra los ajustes, la contraseña y el teléfono emparejado. También se hace manteniendo 10 segundos el botón AP de la placa.</p>
+<button id="erase" class="red">Borrar todo</button><p id="gone" role="status"></p></section>
 </main><script>
 const $=i=>document.getElementById(i),form=$('form');let logged=null;
 const api=async(u,b)=>{const r=await fetch('/api/'+u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});
 const j=await r.json();if(!r.ok)throw Error(j.error||r.status);return j};
 const put=(i,t,ok)=>{$(i).textContent=t;$(i).className=ok==null?'':ok?'ok':'bad'};
 const NAMES={'app-dmr':'APP DMR','app-ysf':'APP YSF',eco:'Eco (prueba)'};
-const which=()=>{const m=form.mode.value;$('dmr').hidden=m!='app-dmr';$('ysf').hidden=m!='app-ysf';form.querySelector('.any').hidden=m=='eco'};
-form.mode.onchange=which;
+const which=()=>{const m=form.mode.value;$('dmr').hidden=m!='app-dmr';$('ysf').hidden=m!='app-ysf';form.querySelector('.any').hidden=m=='eco';$('fixed').hidden=form.net_mode.value!='fija'};
+form.mode.onchange=form.net_mode.onchange=which;
 async function load(){const s=await api('settings');for(const k in s)if(form[k])form[k].value=s[k]||(k=='dmr_id'||k=='dmr_tg'?'':s[k]);
-form.dmr_password.placeholder=s.dmr_password_set?'guardada; vacía la deja igual':'';form.dmr_password.value=form.web_password.value='';which()}
+$('warn').hidden=!s.factory_password;form.dmr_password.placeholder=s.dmr_password_set?'guardada; vacía la deja igual':'';form.dmr_password.value=form.web_password.value='';which()}
 async function tick(){try{const s=await api('status');
 put('state',s.talker?'Habla '+s.talker:s.sending?'Transmitiendo a la red':s.state=='app'?'Habla la app':s.state=='telefono'?'Enviando a la app':'Libre');
 $('detail').textContent=s.mode=='eco'?'Devuelve a la app lo que oye':s.online?'':s.problem;
 put('mode',NAMES[s.mode]);put('net',s.mode=='eco'?'no se usa':s.online?'conectado':'sin conexión',s.mode=='eco'?null:s.online);
 put('phone',!s.phone?'sin conectar':!s.keyboard?'falta el teclado':'conectado',s.phone&&s.keyboard);put('inet',s.internet?'bien':'sin respuesta',s.internet);
-if(logged!=s.logged){logged=s.logged;$('enter').hidden=!!logged;$('config').hidden=$('out').hidden=!logged;if(logged)load()}
+if(logged!=s.logged){logged=s.logged;$('enter').hidden=!!logged;$('config').hidden=$('out').hidden=$('danger').hidden=!logged;if(logged)load()}
 }catch(e){put('state','Sin respuesta');$('detail').textContent='La placa no contesta'}setTimeout(tick,1000)}
 $('login').onsubmit=async e=>{e.preventDefault();$('why').textContent='';try{await api('login',{password:e.target.password.value});e.target.reset()}catch(x){$('why').textContent=x.message}};
+const moved=b=>{put('note','La placa se reinicia con la nueva red. ',true);if(b.net_mode=='fija'){const a=document.createElement('a');a.href='http://'+b.net_ip;a.textContent='Abrir '+b.net_ip;$('note').append(a)}else $('note').append('Mira su dirección en la pantalla o en el router.')};
+$('erase').onclick=async()=>{if(!confirm('¿Borrar todos los ajustes, la contraseña y el teléfono emparejado?'))return;try{await api('erase',{sure:true});put('gone','Borrado. La placa se reinicia: contraseña 12345678, dirección automática. Borra también bt-gateway-esp32 en el Bluetooth del teléfono.',true)}catch(x){put('gone',x.message,false)}};
 $('out').onclick=()=>api('logout',{});
-form.onsubmit=async e=>{e.preventDefault();try{await api('settings',Object.fromEntries(new FormData(form)));await load();put('note','Guardado',true)}catch(x){put('note',x.message,false)}};
+form.onsubmit=async e=>{e.preventDefault();try{const b=Object.fromEntries(new FormData(form)),r=await api('settings',b);if(r.restart)return moved(b);await load();put('note','Guardado',true)}catch(x){put('note',x.message,false)}};
 tick();
 </script></body></html>

@@ -4,7 +4,8 @@
  *   red a app   la voz de la red sale por el microfono Bluetooth, con F11
  *   eco         de prueba: lo que suena en la app se graba y se le devuelve
  *
- * Con el boton se transmiten pitidos a la app. En el DevKit V1 solo hay eco. */
+ * El boton: un toque envia pitidos a la app; 10 segundos lo borra todo, como
+ * de fabrica. En el DevKit V1 solo hay eco. */
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,11 +26,15 @@
 #include "freertos/semphr.h"
 #include "gateway.h"
 #include "net.h"
+#include "oled.h"
 #include "store.h"
 #include "web.h"
 #endif
 
 #define NAME "bt-gateway-esp32"
+#ifndef REPORT_SECONDS
+#define REPORT_SECONDS 60                 /* cada cuanto se resume */
+#endif
 
 static const char *TAG = "eco";
 
@@ -214,6 +219,63 @@ static void heard(const int16_t *x)
 
 static bool mic_asked, by_button;
 
+/* ------------------------------------------------------------- el boton */
+#define BEEP_TIME 5                       /* s de pitidos con un toque */
+#define ERASE_TIME 10                     /* s de boton para borrar todo */
+#define ERASE_SHOW 3                      /* desde cuando se avisa */
+static bool was_down = true;              /* al arrancar no cuenta */
+static int64_t pressed;
+static bool tapped;
+static int erase_in;                      /* segundos que faltan; 0: no */
+static volatile int64_t erase_at, restart_at;     /* pedidos por la web */
+
+static void restart(bool erase)
+{
+    if (state == OPENING || state == TALKING) {
+        release();
+    }
+#if CONFIG_BOARD_ZUM
+    link_stop();
+#endif
+    if (erase) {
+        ESP_LOGW(TAG, "borro todos los ajustes y el telefono emparejado");
+        nvs_flash_deinit();
+        ESP_ERROR_CHECK_WITHOUT_ABORT(nvs_flash_erase());
+    }
+    ESP_LOGW(TAG, "reinicio");
+    vTaskDelay(pdMS_TO_TICKS(300));
+#if CONFIG_SIMULATOR
+    bt_simulate('q');                     /* QEMU no reinicia sus relojes */
+#endif
+    esp_restart();
+}
+
+static void watch_button(void)
+{
+    int64_t now = esp_timer_get_time();
+    bool down = gpio_get_level(BUTTON) == 0;
+    int held = pressed ? (now - pressed) / 1000 : 0;       /* ms */
+    tapped = false;
+    erase_in = 0;
+    if (down && !was_down) {
+        pressed = now;
+    } else if (!down) {
+        tapped = held > 30 && held < 1500;
+        pressed = 0;
+    } else if (held >= ERASE_TIME * 1000) {
+        restart(true);
+    } else if (held >= ERASE_SHOW * 1000) {
+        erase_in = ERASE_TIME - held / 1000;
+    }
+    was_down = down;
+    if (erase_at && now > erase_at) {
+        restart(true);
+    }
+    if (restart_at && now > restart_at) {
+        restart(false);
+    }
+}
+
 static void let_go(void)
 {
     release();
@@ -226,14 +288,9 @@ static void let_go(void)
 
 static void step(void)
 {
-#if CONFIG_SIMULATOR
-    bool button = false;                  /* QEMU lo da siempre por pulsado */
-#else
-    bool button = gpio_get_level(BUTTON) == 0;
-#endif
     switch (state) {
     case IDLE:
-        if (button && bt.hfp) {
+        if (tapped && bt.hfp) {
             by_button = true;
             mic_asked = from_net = false;
             press();
@@ -277,7 +334,7 @@ static void step(void)
         }
         break;
     case TALKING:
-        if (by_button ? !button : voice_played()) {
+        if (by_button ? elapsed() > BEEP_TIME : voice_played()) {
             ESP_LOGI(TAG, "enviados %.1f s", elapsed());
             source = SILENCE;
             vTaskDelay(pdMS_TO_TICKS(200));
@@ -289,7 +346,7 @@ static void step(void)
         }
         break;
     case TAIL:                            /* que el eco no se oiga a si mismo */
-        if (elapsed() > 1.5f && !button) {
+        if (elapsed() > 1.5f) {
             enter(IDLE);
         }
         break;
@@ -360,16 +417,25 @@ void gateway_settings(struct settings *o)
     xSemaphoreGive(lock);
 }
 
-bool gateway_apply(const struct settings *s)
+bool gateway_apply(const struct settings *s, bool *again)
 {
     if (!store_save(s)) {
         return false;
     }
     xSemaphoreTake(lock, portMAX_DELAY);
+    *again = !settings_same_net(s, &saved);
+    if (*again) {                         /* tras contestar a la web */
+        restart_at = esp_timer_get_time() + 1000000;
+    }
     saved = *s;
     new_settings = true;
     xSemaphoreGive(lock);
     return true;
+}
+
+void gateway_erase(void)
+{
+    erase_at = esp_timer_get_time() + 1000000;
 }
 
 static void publish(void)
@@ -390,7 +456,18 @@ static void publish(void)
     xSemaphoreTake(lock, portMAX_DELAY);
     shown = (struct gateway_status){
         .mode = cfg.mode, .state = NAMES[state], .phone = bt.hfp,
-        .keyboard = bt.hid, .music = bt.a2dp, .mic = bt.sco};
+        .keyboard = bt.hid, .music = bt.a2dp, .mic = bt.sco,
+        .cable = net_cable(), .rotated = cfg.oled_rotated,
+        .reset_in = erase_in};
+    if (cfg.mode == MODE_DMR) {
+        snprintf(shown.where, sizeof(shown.where), "TG %" PRIu32, cfg.dmr_tg);
+    } else if (cfg.mode == MODE_YSF) {
+        snprintf(shown.where, sizeof(shown.where), cfg.ysf_dgid
+                 ? "DG-ID %u" : "Reflector", cfg.ysf_dgid);
+    } else {
+        strcpy(shown.where, "Prueba de audio");
+    }
+    snprintf(shown.address, sizeof(shown.address), "%s", net_address());
     link_get(&shown.link);
     xSemaphoreGive(lock);
 }
@@ -398,7 +475,8 @@ static void publish(void)
 
 static void light(int ms)
 {
-    bool on = state == TALKING || state == OPENING ? ms / 100 % 2
+    bool on = erase_in                               ? ms / 50 % 2
+              : state == TALKING || state == OPENING ? ms / 100 % 2
               : bt.hfp && bt.hid                   ? true
               : bt.hfp || bt.a2dp || bt.hid        ? ms / 250 % 2
                                                    : ms / 1000 % 2;
@@ -444,6 +522,7 @@ static void run(void *arg)
             xStreamBufferReceive(incoming, x, sizeof(x), 0);
             heard(x);
         }
+        watch_button();
         voice_tick();
         int64_t now = esp_timer_get_time();
 #if CONFIG_BOARD_ZUM
@@ -455,7 +534,7 @@ static void run(void *arg)
         if (now - second > 1000000) {
             second = now;
             bt_tick();
-            if (++seconds % 10 == 0) {
+            if (++seconds % REPORT_SECONDS == 0) {
                 status();
             }
         }
@@ -464,11 +543,6 @@ static void run(void *arg)
             bt_forget();
         } else if (c == 'e') {
             status();
-#if CONFIG_BOARD_ZUM
-        } else if (c == 'w') {
-            printf("web: http://%s  clave: %s\n", net_address(),
-                   saved.web_password);
-#endif
 #if CONFIG_SIMULATOR
         } else if (c > 0) {
             bt_simulate(c);
@@ -503,20 +577,25 @@ void app_main(void)
     incoming = xStreamBufferCreate(8192, 1);     /* medio segundo */
     configASSERT(incoming);
     bt_start(NAME);
+    /* avisos internos de Bluetooth y de la web que no indican un fallo */
+    esp_log_level_set("BT_APPL", ESP_LOG_NONE);
+    esp_log_level_set("BT_HCI", ESP_LOG_ERROR);
+    esp_log_level_set("BT_L2CAP", ESP_LOG_ERROR);
+    esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
+    esp_log_level_set("httpd_txrx", ESP_LOG_ERROR);
 #if CONFIG_BOARD_ZUM
     lock = xSemaphoreCreateMutex();
     configASSERT(lock);
     store_load(&saved);
     new_settings = true;
-    net_start();
+    net_start(&saved);
     web_start();
+    oled_start();
 #endif
     vTaskDelay(pdMS_TO_TICKS(1000));      /* que Bluetooth tome su memoria */
     voice_begin();
-    ESP_LOGI(TAG, "boton %s: transmitir pitidos", BUTTON_NAME);
-#if CONFIG_BOARD_ZUM
-    ESP_LOGI(TAG, "tecla w en esta consola: direccion y clave de la web");
-#endif
+    ESP_LOGI(TAG, "boton %s: un toque, pitidos; %d segundos, borrar todo",
+             BUTTON_NAME, ERASE_TIME);
 #if CONFIG_SIMULATOR
     ESP_LOGI(TAG, "pila sin usar al arrancar: %u",
              (unsigned)uxTaskGetStackHighWaterMark(NULL));

@@ -3,7 +3,6 @@
 #include <string.h>
 
 #include "esp_log.h"
-#include "esp_random.h"
 #include "nvs.h"
 
 static const char *TAG = "ajustes";
@@ -11,7 +10,6 @@ static const char *TAG = "ajustes";
 /* Cada ajuste por su nombre: asi una version nueva conserva los de antes */
 void store_load(struct settings *s)
 {
-    static const char LETTERS[] = "abcdefghjkmnpqrstuvwxyz23456789";
     nvs_handle_t h;
     char value[SETTING_MAX];
     settings_defaults(s);
@@ -23,13 +21,6 @@ void store_load(struct settings *s)
             }
         }
         nvs_close(h);
-    }
-    if (!s->web_password[0]) {
-        for (int i = 0; i < 10; i++) {
-            s->web_password[i] =
-                LETTERS[esp_random() % (sizeof(LETTERS) - 1)];
-        }
-        store_save(s);
     }
 }
 

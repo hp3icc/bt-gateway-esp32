@@ -18,6 +18,8 @@
 #define SPI_SCLK GPIO_NUM_18
 #define ETH_CS GPIO_NUM_5                 /* W5500 */
 #define ETH_RESET GPIO_NUM_12
+#define OLED_SDA GPIO_NUM_25
+#define OLED_SCL GPIO_NUM_26
 #define SD_CS GPIO_NUM_32                 /* comparte el bus: en reposo */
 #else
 #define BOARD "DevKit V1"

@@ -7,7 +7,7 @@ endif()
 if(CONFIG_BOARD_ZUM)
     list(APPEND srcs "voice_ambe.c" "dv3k.c" "net.c" "link.c" "settings.c"
                      "store.c" "web.c" "dmr_frames.c" "ysf_frames.c"
-                     "ambe_bits.c")
+                     "ambe_bits.c" "screen.c" "oled.c")
     set(embed "index.html")
 else()
     list(APPEND srcs "voice_pcm.c")

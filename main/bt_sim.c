@@ -10,6 +10,7 @@
 
 static const char *TAG = "telefono";
 volatile struct bt_state bt;
+static esp_timer_handle_t h;
 static volatile int talk;                 /* muestras por decir */
 static volatile bool key;
 static float energy;
@@ -70,7 +71,6 @@ bool bt_key(bool down)
 
 void bt_start(const char *name)
 {
-    esp_timer_handle_t h;
     esp_timer_create_args_t args = {.callback = every, .name = "telefono"};
     bt.hfp = bt.hid = bt.a2dp = bt.sco = bt.wide = true;
     esp_timer_create(&args, &h);
@@ -82,6 +82,8 @@ void bt_simulate(int c)
     if (c == 't' || c == 'T') {
         talk = (c == 't' ? 3 : 5) * RATE;
         ESP_LOGI(TAG, "HABLA %d s", c == 't' ? 3 : 5);
+    } else if (c == 'q') {
+        esp_timer_stop(h);
     } else if (c == 'c') {
         bt.hfp = bt.hid = bt.a2dp = bt.sco = !bt.hfp;
         ESP_LOGI(TAG, "conectado: %d", bt.hfp);
