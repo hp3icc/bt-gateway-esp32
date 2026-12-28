@@ -15,7 +15,7 @@ button.plain{background:none;color:var(--main);border:1px solid var(--line)}butt
 label{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px}input[type=file]{font:inherit;max-width:100%;margin-bottom:12px}
 dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0}dt{color:var(--soft)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .ok{color:var(--ok)}.bad{color:var(--bad)}#status{position:sticky;top:0;z-index:1}#said{margin:0;min-height:1.5em;font-weight:600}
-progress{width:100%;height:10px;margin-top:10px;accent-color:var(--main)}[hidden]{display:none!important}ol{margin:0;padding-left:20px}
+a{color:var(--main)}progress{width:100%;height:10px;margin-top:10px;accent-color:var(--main)}[hidden]{display:none!important}ol{margin:0;padding-left:20px}
 </style></head><body><main>
 <h1>bt-gateway-esp32</h1>
 <p class="soft">Versión @VERSION@ para ZUM AMBE. Une una app PTT de Android con DMR o YSF.</p>
@@ -25,10 +25,10 @@ progress{width:100%;height:10px;margin-top:10px;accent-color:var(--main)}[hidden
 <section><h2>Tu placa</h2><dl><dt>Firmware actual</dt><dd id="now"></dd><dt>Identificador</dt><dd id="mac"></dd></dl></section>
 <section><h2>1. Guardar una copia</h2><p class="soft" id="copyof"></p><button id="backup" class="plain">Guardar copia</button></section>
 <section><h2>2. Instalar bt-gateway-esp32</h2>
-<label id="need"><input type="checkbox" id="have"> <span>Ya tengo guardada una copia del firmware original de esta placa</span></label>
+<label id="need"><input type="checkbox" id="have"> <span>Ya tengo una copia de esta placa, o el archivo original de ZUM Radio</span></label>
 <div class="row"><button id="update">Actualizar y conservar ajustes</button><button id="install">Instalar desde cero</button></div></section>
-<section><h2>Volver al firmware original</h2><p class="soft">Elige la copia que guardaste. El archivo no sale de este PC.</p>
-<input type="file" id="file" accept=".bin" aria-label="Copia del firmware original"><br><button id="restore" class="plain">Restaurar la copia</button></section>
+<section><h2>Volver al firmware original</h2><p class="soft">Elige la copia que guardaste, o el firmware original de ZUM Radio: descarga la 1.4 de <a href="https://zumradio.com/downloads.html" target="_blank" rel="noopener">su web</a> y descomprímela si viene en un .zip. Si tienes el archivo de otra versión, como la 1.5, también sirve.</p><p class="soft">Con tu copia recuperas además tu configuración. Ningún archivo sale de este PC.</p>
+<input type="file" id="file" accept=".bin" aria-label="Copia o firmware original"><br><button id="restore" class="plain">Restaurar</button></section>
 </div>
 <section><h2>Antes de empezar</h2><ol class="soft"><li>Usa Chrome o Edge en un PC. No sirve un teléfono.</li>
 <li>Cierra cualquier consola que esté usando la placa.</li>

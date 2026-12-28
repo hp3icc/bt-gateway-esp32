@@ -106,10 +106,10 @@ async function read(address, size, label) {
   return out;
 }
 
-async function write(address, data, label) {
+async function write(address, data, label, eraseAll = false) {
   await loader.writeFlash({
     fileArray: [{ address, data }], flashMode: "keep", flashFreq: "keep", flashSize: "keep",
-    eraseAll: false, compress: true, calculateMD5Hash: (image) => md5(image),
+    eraseAll, compress: true, calculateMD5Hash: (image) => md5(image),
     reportProgress: (_, done, total) => progress(label, done, total),
   });
 }
@@ -174,16 +174,22 @@ async function update() {
 async function restore() {
   const file = $("file").files[0];
   const data = new Uint8Array(await file.arrayBuffer());
-  if (data.length !== FLASH || data[0x1000] !== 0xe9) {
-    say("Ese archivo no es una copia completa de una ZUM AMBE: debe ocupar 4 MB. No he cambiado nada.", "bad");
+  // una copia de toda la memoria, o el .bin de ZUM Radio, que empieza en 0
+  const copy = data.length === FLASH && data[0x1000] === 0xe9;
+  const image = data.length > APP && data.length < FLASH && data[0x1000] === 0xe9 &&
+    data[0x8000] === 0xaa && data[0x8001] === 0x50;
+  if (!copy && !image) {
+    say("Ese archivo no sirve: elige tu copia o el .bin original de ZUM Radio, ya descomprimido. No he cambiado nada.", "bad");
     return;
   }
   const other = /-([0-9a-f]{12})\b/i.exec(file.name)?.[1].toLowerCase();
   if (program(data.subarray(APP + 0x20, APP + 0x120))?.name === NAME &&
-      !confirm("Esta copia es de bt-gateway, no del firmware original. ¿Grabarla?")) return;
+      !confirm("Este archivo es de bt-gateway, no del firmware original. ¿Grabarlo?")) return;
   if (other && other !== board.mac && !confirm("Esta copia es de otra placa. ¿Grabarla de todos modos?")) return;
-  await write(0, data, "Restaurando");
-  await finish("Restaurado: la placa vuelve a estar como en la copia.");
+  if (image) say("Borrando la placa…");
+  await write(0, data, "Restaurando", image);
+  await finish(copy ? "Restaurado: la placa vuelve a estar como en la copia."
+    : "Restaurado el firmware de ese archivo. Tendrás que configurarlo de nuevo.");
 }
 
 if (!("serial" in navigator)) {

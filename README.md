@@ -18,8 +18,9 @@ hacen falta si la voz se corta.
 ## Desde el navegador
 
 `docs/index.html` es un flasheador en un solo archivo, con el firmware dentro. Ábrelo con **Chrome o Edge en un PC**, con la ZUM AMBE
-conectada por USB. Permite guardar una copia del firmware original, instalar, actualizar conservando los ajustes y restaurar esa
-copia. Ningún archivo sale del PC. Lo que sigue es lo mismo, desde la consola.
+conectada por USB. Permite guardar una copia del firmware original, instalar, actualizar conservando los ajustes, y restaurar esa
+copia o el `.bin` original que publica [ZUM Radio](https://zumradio.com/downloads.html). Ese firmware no es libre, así que aquí no se
+incluye. Ningún archivo sale del PC. Lo que sigue es lo mismo, desde la consola.
 
 ## ZUM AMBE: primero, la copia de seguridad
 

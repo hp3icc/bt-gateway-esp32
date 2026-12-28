@@ -198,7 +198,7 @@ with sync_playwright() as p:
     power()
     connect()
     small = "/tmp/no-es.bin"
-    open(small, "wb").write(ours)
+    open(small, "wb").write(ours[0x10000:])   # solo el programa
     g.set_input_files("#file", small)
     g.click("#restore")
     check("rechaza un archivo que no es una copia", said("No he cambiado nada", 10))
@@ -216,6 +216,18 @@ with sync_playwright() as p:
     g.click("#restore")
     check("restaura", said("Restaurado"))
     check("la memoria es identica a la original", memory() == original)
+
+    print("--- el .bin de ZUM Radio, mas corto y desde 0")
+    vendor = bytearray(original[:0xA0000])
+    vendor[0x8000:0x8002] = b"\xaa\x50"
+    open("/tmp/zumambev1.4.bin", "wb").write(vendor)
+    power(now)                                # con bt-gateway y sus ajustes
+    connect()
+    g.set_input_files("#file", "/tmp/zumambev1.4.bin")
+    g.click("#restore")
+    check("lo graba", said("Restaurado el firmware"))
+    check("y no queda nada de lo anterior", memory() ==
+          bytes(vendor) + b"\xff" * (SIZE - len(vendor)))
 
     print("--- problemas")
     power(original)
