@@ -174,12 +174,12 @@ async function update() {
 async function restore() {
   const file = $("file").files[0];
   const data = new Uint8Array(await file.arrayBuffer());
-  // una copia de toda la memoria, o el .bin de ZUM Radio, que empieza en 0
+  // una copia de toda la memoria, o el .bin original, que empieza en 0
   const copy = data.length === FLASH && data[0x1000] === 0xe9;
   const image = data.length > APP && data.length < FLASH && data[0x1000] === 0xe9 &&
     data[0x8000] === 0xaa && data[0x8001] === 0x50;
   if (!copy && !image) {
-    say("Ese archivo no sirve: elige tu copia o el .bin original de ZUM Radio, ya descomprimido. No he cambiado nada.", "bad");
+    say("Ese archivo no sirve: elige tu copia o el .bin original completo. No he cambiado nada.", "bad");
     return;
   }
   const other = /-([0-9a-f]{12})\b/i.exec(file.name)?.[1].toLowerCase();

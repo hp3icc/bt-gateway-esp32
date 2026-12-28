@@ -25,10 +25,12 @@ a{color:var(--main)}progress{width:100%;height:10px;margin-top:10px;accent-color
 <section><h2>Tu placa</h2><dl><dt>Firmware actual</dt><dd id="now"></dd><dt>Identificador</dt><dd id="mac"></dd></dl></section>
 <section><h2>1. Guardar una copia</h2><p class="soft" id="copyof"></p><button id="backup" class="plain">Guardar copia</button></section>
 <section><h2>2. Instalar bt-gateway-esp32</h2>
-<label id="need"><input type="checkbox" id="have"> <span>Ya tengo una copia de esta placa, o el archivo original de ZUM Radio</span></label>
+<label id="need"><input type="checkbox" id="have"> <span>Ya tengo una copia de esta placa, o no la necesito: volveré con el instalador de PA7LIM</span></label>
 <div class="row"><button id="update">Actualizar y conservar ajustes</button><button id="install">Instalar desde cero</button></div></section>
-<section><h2>Volver al firmware original</h2><p class="soft">Elige la copia que guardaste, o el firmware original de ZUM Radio: descarga la 1.4 de <a href="https://zumradio.com/downloads.html" target="_blank" rel="noopener">su web</a> y descomprímela si viene en un .zip. Si tienes el archivo de otra versión, como la 1.5, también sirve.</p><p class="soft">Con tu copia recuperas además tu configuración. Ningún archivo sale de este PC.</p>
-<input type="file" id="file" accept=".bin" aria-label="Copia o firmware original"><br><button id="restore" class="plain">Restaurar</button></section>
+<section><h2>Volver al firmware original</h2>
+<p class="soft"><strong>Con tu copia:</strong> elígela aquí. Recuperas también lo que tenía configurado la placa. El archivo no sale de este PC.</p>
+<input type="file" id="file" accept=".bin" aria-label="Copia o firmware original"><br><button id="restore" class="plain">Restaurar</button>
+<p class="soft" style="margin:16px 0 0"><strong>Sin copia:</strong> David PA7LIM ofrece las versiones 1.4 y 1.5 (beta) en <a href="https://www.pa7lim.nl/zumambe/" target="_blank" rel="noopener">su propio instalador</a>. Cierra antes esta página, para que suelte el puerto USB. Si ya tienes el archivo .bin original, también puedes elegirlo arriba.</p></section>
 </div>
 <section><h2>Antes de empezar</h2><ol class="soft"><li>Usa Chrome o Edge en un PC. No sirve un teléfono.</li>
 <li>Cierra cualquier consola que esté usando la placa.</li>

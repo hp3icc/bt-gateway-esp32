@@ -2,9 +2,17 @@
 
 Versión de [bt-gateway](https://github.com/hp3icc/bt-gateway) para ESP32, sin Raspberry: une una app PTT de Android con DMR o YSF.
 
-**Estado: 1.1.2.** En una ZUM AMBE real están confirmados el Bluetooth, el AMBE3000, la red por DHCP, los modos eco, APP DMR y APP YSF
-con audio en los dos sentidos, y la pantalla OLED. La dirección fija, el borrado completo y la nueva forma de emparejar pasan las
-pruebas en un PC, pero **aún no se han probado en la placa**.
+**Instalar desde el navegador: <https://hp3icc.github.io/bt-gateway-esp32/>** (Chrome o Edge, en un PC)
+
+**Estado: 1.1.2.** Probado en una ZUM AMBE real: Bluetooth, AMBE3000, red por DHCP, pantalla OLED, los modos eco, APP DMR y APP YSF con
+audio en los dos sentidos, e instalar y restaurar el original con el flasheador. Pasan las pruebas en un PC, pero **aún sin confirmar en
+la placa**: la dirección fija, el borrado completo con el botón AP y actualizar conservando los ajustes.
+
+| Equipo probado | PTT | Audio |
+|---|---|---|
+| Inrico S200, Android 7.0 | Bien | Bien en los dos sentidos |
+| Teléfono con Android 14 | Bien | Bien en los dos sentidos |
+| Equipo con Android 8 | Bien | Sin audio; depende del equipo, no de la versión de Android |
 
 | Archivo en `firmware/` | Placa | Se graba en |
 |---|---|---|
@@ -19,8 +27,8 @@ hacen falta si la voz se corta.
 
 `docs/index.html` es un flasheador en un solo archivo, con el firmware dentro. Ábrelo con **Chrome o Edge en un PC**, con la ZUM AMBE
 conectada por USB. Permite guardar una copia del firmware original, instalar, actualizar conservando los ajustes, y restaurar esa
-copia o el `.bin` original que publica [ZUM Radio](https://zumradio.com/downloads.html). Ese firmware no es libre, así que aquí no se
-incluye. Ningún archivo sale del PC. Lo que sigue es lo mismo, desde la consola.
+copia o un `.bin` original. Quien no tenga copia puede volver con el
+[instalador de PA7LIM](https://www.pa7lim.nl/zumambe/), que ofrece las versiones 1.4 y 1.5. Ningún archivo sale del PC. Lo que sigue es lo mismo, desde la consola.
 
 ## ZUM AMBE: primero, la copia de seguridad
 
