@@ -1,28 +1,29 @@
-/* Etapa 1: prueba de Bluetooth.
+/* Prueba de Bluetooth (DevKit V1) y del codec y la red (ZUM AMBE).
  *
  * Lo que suena en la app se graba y, al callar, se devuelve por el microfono
- * Bluetooth con F11 pulsada: un eco. Con el boton BOOT se transmite un tono.
+ * Bluetooth con F11 pulsada: un eco. Con el boton se transmite un tono.
  */
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "audio.h"
+#include "board.h"
 #include "bt.h"
-#include "driver/gpio.h"
 #include "esp_app_desc.h"
-#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "voice.h"
+#if CONFIG_BOARD_ZUM
+#include "net.h"
+#endif
 
 #define NAME "bt-gateway-esp32"
-#define BUTTON GPIO_NUM_0                 /* BOOT */
-#define LED GPIO_NUM_2                    /* el azul del DevKit V1 */
-#define MAX_SECONDS 8
 
 static const char *TAG = "eco";
 
@@ -33,9 +34,6 @@ static int64_t since;                     /* cuando empezo el estado */
 /* --- lo que se envia al telefono, visto desde la tarea de Bluetooth */
 enum source { SILENCE, BEEPS, ECHO };
 static volatile enum source source;
-static uint8_t *memory;
-static volatile size_t stored, played;
-static size_t capacity;
 static struct beep beeps;
 
 void on_mic_needed(int16_t *x, int n)
@@ -44,12 +42,10 @@ void on_mic_needed(int16_t *x, int n)
         beep_fill(&beeps, x, n, RATE);
         return;
     }
-    size_t at = played, left = source == ECHO ? stored - at : 0;
-    for (int i = 0; i < n; i++) {
-        x[i] = (size_t)i < left ? ulaw_decode(memory[at + i]) : 0;
-    }
     if (source == ECHO) {
-        played = at + ((size_t)n < left ? (size_t)n : left);
+        voice_mic(x, n);
+    } else {
+        memset(x, 0, n * sizeof(*x));
     }
 }
 
@@ -104,7 +100,7 @@ static int64_t last_frame;
 static void recorded(void)
 {
     ESP_LOGI(TAG, "la app callo: %.1f s grabados, de hasta %.0f dBFS",
-             (float)stored / RATE, loud);
+             voice_recorded(), loud);
     vox.active = false;
     vox.above = vox.below = 0;
     enter(PAUSE);
@@ -115,25 +111,23 @@ static void heard(const int16_t *x)
 {
     float level = audio_dbfs(x, FRAME);
     last_frame = esp_timer_get_time();
-    if (state != IDLE && state != HEARING) {  /* no oirse a si mismo */
+    /* no oirse a si mismo */
+    if (!voice_ready() || (state != IDLE && state != HEARING)) {
         vox.active = false;
         vox.above = vox.below = 0;
         return;
     }
     int change = vox_push(&vox, level);
     if (change == 1) {
-        stored = 0;
+        voice_clear();
         loud = NO_LEVEL;
         enter(HEARING);
         ESP_LOGI(TAG, "suena la app (%s)", from_call ? "llamada" : "musica");
     }
     if (state == HEARING) {
         loud = level > loud ? level : loud;
-        for (int i = 0; i < FRAME && stored < capacity; i++) {
-            memory[stored] = ulaw_encode(x[i]);
-            stored++;
-        }
-        if (change == -1 || stored >= capacity) {
+        bool room = voice_record(x);
+        if (change == -1 || !room) {
             recorded();
         }
     }
@@ -161,13 +155,13 @@ static void step(void)
     case PAUSE:
         if (elapsed() > 1.5f) {
             by_button = asked = false;
+            voice_replay();
             press();
             enter(OPENING);
         }
         break;
     case OPENING:                         /* a que el telefono abra la voz */
         if (bt.sco && elapsed() > 0.4f) {
-            played = 0;
             beeps.n = 0;
             source = by_button ? BEEPS : ECHO;
             ESP_LOGI(TAG, "enviando %s", by_button ? "pitidos" : "el eco");
@@ -183,7 +177,7 @@ static void step(void)
         }
         break;
     case TALKING:
-        if (by_button ? !button : played >= stored) {
+        if (by_button ? !button : voice_played()) {
             ESP_LOGI(TAG, "enviados %.1f s", elapsed());
             source = SILENCE;
             vTaskDelay(pdMS_TO_TICKS(200));
@@ -211,6 +205,9 @@ static void light(int ms)
               : bt.hfp || bt.a2dp || bt.hid        ? ms / 250 % 2
                                                    : ms / 1000 % 2;
     gpio_set_level(LED, on);
+#if CONFIG_BOARD_ZUM
+    gpio_set_level(NET_LED, net_up());
+#endif
 }
 
 static void status(void)
@@ -224,6 +221,10 @@ static void status(void)
              dropped ? "; SE PERDIO AUDIO POR FALTA DE TIEMPO" : "");
     dropped = 0;
     bt_report();
+    voice_status();
+#if CONFIG_BOARD_ZUM
+    net_status();
+#endif
 }
 
 static void run(void *arg)
@@ -236,6 +237,7 @@ static void run(void *arg)
             xStreamBufferReceive(incoming, x, sizeof(x), 0);
             heard(x);
         }
+        voice_tick();
         step();
         int64_t now = esp_timer_get_time();
         light(now / 1000);
@@ -265,32 +267,27 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
-    ESP_LOGI(TAG, "%s %s, prueba de Bluetooth", NAME,
-             esp_app_get_description()->version);
+    ESP_LOGI(TAG, "%s %s para %s", NAME, esp_app_get_description()->version,
+             BOARD);
 
     gpio_config_t button = {.pin_bit_mask = 1ULL << BUTTON,
                             .mode = GPIO_MODE_INPUT,
                             .pull_up_en = GPIO_PULLUP_ENABLE};
     gpio_config_t led = {.pin_bit_mask = 1ULL << LED, .mode = GPIO_MODE_OUTPUT};
+#if CONFIG_BOARD_ZUM
+    led.pin_bit_mask |= 1ULL << NET_LED;
+#endif
     ESP_ERROR_CHECK(gpio_config(&button));
     ESP_ERROR_CHECK(gpio_config(&led));
 
     incoming = xStreamBufferCreate(8192, 1);     /* medio segundo */
     configASSERT(incoming);
     bt_start(NAME);
-
-    /* la grabacion, con lo que sobre: Bluetooth necesita un margen */
-    vTaskDelay(pdMS_TO_TICKS(1000));
-    for (capacity = MAX_SECONDS * RATE; capacity > RATE; capacity -= RATE / 2) {
-        if (esp_get_free_heap_size() > capacity + 40000 &&
-            (memory = heap_caps_malloc(capacity, MALLOC_CAP_8BIT))) {
-            break;
-        }
-    }
-    if (!memory) {
-        ESP_LOGE(TAG, "no queda memoria para grabar");
-        return;
-    }
-    ESP_LOGI(TAG, "el eco graba hasta %.1f s", (float)capacity / RATE);
-    xTaskCreatePinnedToCore(run, "eco", 4096, NULL, 10, NULL, 1);
+#if CONFIG_BOARD_ZUM
+    net_start();
+#endif
+    vTaskDelay(pdMS_TO_TICKS(1000));      /* que Bluetooth tome su memoria */
+    voice_begin();
+    ESP_LOGI(TAG, "boton %s: transmitir pitidos", BUTTON_NAME);
+    xTaskCreatePinnedToCore(run, "eco", 6144, NULL, 10, NULL, 1);
 }

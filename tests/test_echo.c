@@ -1,5 +1,8 @@
 /* La logica del eco completa, con un telefono simulado y el reloj acelerado.
- * gcc -Itests/stubs -Imain tests/test_echo.c main/audio.c -lm -o /tmp/t && /tmp/t */
+ *
+ * DevKit: gcc -Itests/stubs -Imain tests/test_echo.c main/audio.c -lm -o /tmp/t
+ * ZUM: lo mismo con -DCONFIG_BOARD_ZUM=1, y un AMBEServer (UDP) en el puerto
+ * 2460 de este equipo, por ejemplo el de emu-ambe-neo: ambeserver -s 2460 */
 #include <math.h>
 #include <setjmp.h>
 #include <stdarg.h>
@@ -10,20 +13,37 @@
 #define getchar() (-1)
 #include "../main/main.c"
 #undef getchar
+#define TAG VOICE_TAG
+#if CONFIG_BOARD_ZUM
+#include <arpa/inet.h>
+#include <unistd.h>
+
+#include "../main/dv3k.c"
+#undef START
+#define lost chip_lost
+#include "../main/voice_ambe.c"
+#undef lost
+#else
+#include "../main/voice_pcm.c"
+#endif
+#undef TAG
 
 static int fails;
 static char logs[20000];
 static int64_t now;
-static int clock_ms, end_ms, button;
+static int clock_ms, end_ms, button, button_at;
 static bool key;
 static int key_down_ms, key_up_ms, opens, asked_open;
 static bool app_opens = true;             /* la app abre la voz con F11 */
 static bool music;                        /* la app suena por musica */
 static int talk_from, talk_to;            /* cuando habla la otra estacion */
 static bool abrupt;                       /* y corta sin mandar silencio */
-static int16_t mic[16 * RATE];            /* lo que oye el telefono */
+static int16_t mic[32 * RATE];            /* lo que oye el telefono */
 static int mic_n;
 static jmp_buf done;
+#if CONFIG_BOARD_ZUM
+static int mute_from, mute_to;            /* cuando el chip no contesta */
+#endif
 volatile struct bt_state bt;
 
 void test_log(char level, const char *fmt, ...)
@@ -64,6 +84,63 @@ size_t xStreamBufferReceive(StreamBufferHandle_t s, void *p, size_t n, int w)
     return n;
 }
 size_t xStreamBufferBytesAvailable(StreamBufferHandle_t s) { return s->n; }
+void xStreamBufferReset(StreamBufferHandle_t s) { s->n = 0; }
+
+#if CONFIG_BOARD_ZUM
+void net_start(void) {}
+bool net_up(void) { return true; }
+void net_status(void) {}
+
+/* El chip: contesta el AMBEServer, con los tiempos del puerto serie y suyos */
+static struct {
+    uint8_t d[DV3K_MAX];
+    size_t n;
+    int at;
+} replies[8];
+static int first, count_r, busy_until;
+
+int uart_write_bytes(int port, const void *data, size_t n)
+{
+    static int s = -1;
+    struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(2460),
+                             .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    struct timeval limit = {.tv_sec = 1};
+    if (s < 0) {
+        s = socket(AF_INET, SOCK_DGRAM, 0);
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+    }
+    if (clock_ms >= mute_from && clock_ms < mute_to) {
+        return n;
+    }
+    assert(count_r < 8);
+    sendto(s, data, n, 0, (struct sockaddr *)&to, sizeof(to));
+    ssize_t got_n = recv(s, replies[(first + count_r) % 8].d, DV3K_MAX, 0);
+    if (got_n > 0) {
+        int begin = busy_until > clock_ms ? busy_until : clock_ms;
+        busy_until = begin + n / 46 + 9;
+        replies[(first + count_r) % 8].n = got_n;
+        replies[(first + count_r) % 8].at = busy_until + got_n / 46;
+        count_r++;
+    }
+    return n;
+}
+
+int uart_read_bytes(int port, void *data, size_t n, int wait)
+{
+    if (!count_r || replies[first].at > clock_ms) {
+        return 0;
+    }
+    n = n > replies[first].n ? replies[first].n : n;
+    memcpy(data, replies[first].d, n);
+    memmove(replies[first].d, replies[first].d + n, replies[first].n - n);
+    replies[first].n -= n;
+    if (!replies[first].n) {
+        first = (first + 1) % 8;
+        count_r--;
+    }
+    return n;
+}
+#endif
 
 bool bt_key(bool down)
 {
@@ -95,6 +172,7 @@ void vTaskDelay(int ms)
     while (ms--) {
         now += 1000;
         clock_ms++;
+        button = button_at && clock_ms >= button_at;
         if (clock_ms >= end_ms) {
             longjmp(done, 1);
         }
@@ -134,7 +212,9 @@ static void scene(const char *name, int seconds)
     end_ms = seconds * 1000;
     state = IDLE;
     source = SILENCE;
-    stored = played = 0;
+#if CONFIG_BOARD_ZUM
+    first = count_r = busy_until = 0;
+#endif
     memset(&vox.above, 0, sizeof(vox) - offsetof(struct vox, above));
     bt = (struct bt_state){.hfp = true, .a2dp = true, .hid = true};
     if (!setjmp(done)) {
@@ -170,53 +250,84 @@ static int count(const char *what)
     return n;
 }
 
+#if CONFIG_BOARD_ZUM
+#define FULL 30.0f
+#else
+#define FULL 7.0f
+#endif
+
 int main(void)
 {
-    talk_from = 2000;
-    talk_to = 5000;
+    char want[32];
+    talk_from = 5000;
+    talk_to = 8000;
     music = true;
-    scene("la app suena por musica y abre el microfono con F11", 20);
+    scene("la app suena por musica y abre el microfono con F11", 24);
     check("vuelve la voz entera", fabsf(sound() - 3) < 0.15f);
     check("una sola vez, sin oirse a si mismo", count("F11 pulsada") == 1);
     check("suelta la tecla", !key && count("F11 suelta") == 1);
     check("no hizo falta pedir la voz", asked_open == 0 && opens == 1);
+#if CONFIG_BOARD_ZUM
+    check("reconoce el chip", count("chip AMBE3000") == 1);
+    check("prueba del codec completa", count("50 de 50 tramas") == 1);
+    check("sin tramas perdidas ni cortes",
+          count("0 perdidas, 0 cortes") == count("perdidas"));
+    printf("%s", logs);
+#endif
 
     abrupt = true;
-    scene("la app corta el sonido de golpe", 20);
+    scene("la app corta el sonido de golpe", 24);
     check("se da cuenta y contesta", fabsf(sound() - 3) < 0.15f);
     abrupt = false;
 
-    talk_to = 30000;
-    scene("alguien habla 28 segundos seguidos", 26);
+    talk_to = 90000;
+    scene("alguien habla sin parar", 5 + 2 * FULL + 6);
+    snprintf(want, sizeof(want), "%.1f s grabados", FULL);
     check("graba lo que cabe y no se queda atascado",
-          count("7.0 s grabados") == 1 && fabsf(sound() - 7) < 0.15f &&
+          count(want) == 1 && fabsf(sound() - FULL) < 0.15f &&
               count("F11 suelta") == 1 && count("FALTA DE TIEMPO") == 0);
-    talk_to = 5000;
+    talk_to = 8000;
 
     app_opens = false;
-    scene("la app no abre el microfono", 20);
+    scene("la app no abre el microfono", 24);
     check("lo pide y contesta", asked_open == 1 && fabsf(sound() - 3) < 0.15f);
     app_opens = true;
 
+#if CONFIG_BOARD_ZUM
+    mute_from = 6000;
+    mute_to = 6500;
+    scene("el chip calla medio segundo", 24);
+    check("sigue con lo que tiene", sound() > 2 && !key);
+
+    mute_from = 6000;
+    mute_to = 8500;
+    talk_to = 12000;
+    scene("el chip se cuelga y hay que reiniciarlo", 30);
+    check("lo reinicia y contesta", count("lo reinicio") >= 1 &&
+          count("no volvio") == 0 && sound() > 1 && !key);
+    talk_to = 8000;
+
+    mute_from = 0;
+    mute_to = 90000;
+    scene("no hay chip", 24);
+    check("lo dice y no se bloquea", count("AMBE3000 no contesta") >= 1 &&
+          count("F11 pulsada") == 0);
+
+    mute_to = 12000;
+    talk_from = 20000;
+    talk_to = 23000;
+    scene("el chip tarda en aparecer", 34);
+    check("lo encuentra solo y contesta", fabsf(sound() - 3) < 0.15f);
+    mute_to = 0;
+#endif
+
     talk_from = talk_to = 0;
-    scene("boton BOOT", 1);
-    button = 0;
-    printf("--- boton BOOT pulsado\n");
-    logs[0] = 0;
-    clock_ms = mic_n = 0;
-    end_ms = 5000;
-    state = IDLE;
-    bt = (struct bt_state){.hfp = true, .hid = true};
-    if (!setjmp(done)) {
-        button = 1;
-        app_main();
-    }
+    button_at = 5000;
+    scene("boton pulsado 5 segundos", 10);
     check("transmite pitidos mientras se pulsa",
           key && count("enviando pitidos") == 1 && sound() > 1.5f &&
               sound() < 2.7f);
 
-    talk_from = 2000;
-    talk_to = 5000;
     printf("FALLOS: %d\n", fails);
     return fails != 0;
 }

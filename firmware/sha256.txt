@@ -1,2 +1,4 @@
-dad2b07b603e59596ba9f8df7f40f30974173fe75353a860fff2a4a3a49156c3  ./bt-gateway-esp32-0.1.0-cvsd.bin
-93cb1d7aa2927d4301a7ac3aae8c67e5a3d2ca902c5a92fab6e947fdcc9f0e85  ./bt-gateway-esp32-0.1.0-msbc.bin
+efec500a6de89237097ef846f82b25f016544a9558248b3a64335e20b253c875  ./bt-gateway-esp32-0.2.0-devkit-cvsd.bin
+192e9ae4cff507293776d5248c82977cd99fb3c05b5730cc8ad9425b17f8231c  ./bt-gateway-esp32-0.2.0-devkit.bin
+a81ecd956c886cfe3fe77c1896b1aef8c083f75a7a0b2c97737016d1e382283a  ./bt-gateway-esp32-0.2.0-zum-cvsd.bin
+b5e82e9c42be18a73704cafd454c520bef79db7750e1b709ddd8462eec8d184b  ./bt-gateway-esp32-0.2.0-zum.bin

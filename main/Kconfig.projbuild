@@ -1,0 +1,10 @@
+menu "bt-gateway"
+    choice BOARD
+        prompt "Placa"
+        default BOARD_DEVKIT
+        config BOARD_DEVKIT
+            bool "ESP32 DevKit V1"
+        config BOARD_ZUM
+            bool "ZUM AMBE Server (AMBE3000 y Ethernet)"
+    endchoice
+endmenu

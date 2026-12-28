@@ -45,3 +45,33 @@ size_t xStreamBufferBytesAvailable(StreamBufferHandle_t s);
 #define pdMS_TO_TICKS(ms) (ms)
 void vTaskDelay(int ms);
 #define xTaskCreatePinnedToCore(f, name, stack, arg, prio, h, core) f(arg)
+#define GPIO_NUM_4 4
+#define GPIO_NUM_5 5
+#define GPIO_NUM_12 12
+#define GPIO_NUM_16 16
+#define GPIO_NUM_17 17
+#define GPIO_NUM_18 18
+#define GPIO_NUM_19 19
+#define GPIO_NUM_21 21
+#define GPIO_NUM_23 23
+#define GPIO_NUM_27 27
+#define GPIO_NUM_32 32
+#define GPIO_NUM_33 33
+void xStreamBufferReset(StreamBufferHandle_t s);
+
+/* el puerto serie del AMBE3000: lo atiende la prueba */
+#define UART_NUM_2 2
+#define UART_PIN_NO_CHANGE -1
+#define UART_DATA_8_BITS 0
+#define UART_PARITY_DISABLE 0
+#define UART_STOP_BITS_1 0
+#define UART_HW_FLOWCTRL_DISABLE 0
+#define UART_SCLK_DEFAULT 0
+typedef struct {
+    int baud_rate, data_bits, parity, stop_bits, flow_ctrl, source_clk;
+} uart_config_t;
+#define uart_driver_install(p, rx, tx, q, h, f) 0
+#define uart_param_config(p, c) ((void)(c), 0)
+#define uart_set_pin(p, tx, rx, rts, cts) 0
+int uart_write_bytes(int port, const void *data, size_t n);
+int uart_read_bytes(int port, void *data, size_t n, int wait);

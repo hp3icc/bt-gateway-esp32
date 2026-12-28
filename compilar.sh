@@ -1,17 +1,19 @@
 #!/bin/bash
-# Compila las dos variantes y las deja en firmware/, listas para grabar en 0x0.
+# Compila cada variante (o solo la que se diga) y la deja en firmware/, listas para grabar en 0x0.
 # Necesita ESP-IDF 5.5 cargado (. export.sh)
 set -e
 cd "$(dirname "$0")"
 mkdir -p firmware
 version=$(sed -n 's/.*PROJECT_VER "\(.*\)".*/\1/p' CMakeLists.txt)
-rm -f firmware/*.bin
-for voz in msbc cvsd; do
+[ -n "$1" ] || rm -f firmware/*.bin
+for tipo in devkit devkit-cvsd zum zum-cvsd; do
     extra=""
-    [ "$voz" = cvsd ] && extra=";sdkconfig.cvsd"
-    idf.py -B "build-$voz" -DSDKCONFIG="build-$voz/sdkconfig" \
+    [[ $tipo == zum* ]] && extra+=";sdkconfig.zum"
+    [[ $tipo == *cvsd ]] && extra+=";sdkconfig.cvsd"
+    [[ -z $1 || $1 == "$tipo" ]] || continue
+    idf.py -B "build-$tipo" -DSDKCONFIG="build-$tipo/sdkconfig" \
         -DSDKCONFIG_DEFAULTS="sdkconfig.defaults$extra" build
-    (cd "build-$voz" && python -m esptool --chip esp32 merge-bin \
-        -o "../firmware/bt-gateway-esp32-$version-$voz.bin" @flash_args)
+    (cd "build-$tipo" && python -m esptool --chip esp32 merge-bin \
+        -o "../firmware/bt-gateway-esp32-$version-$tipo.bin" @flash_args)
 done
 (cd firmware && sha256sum ./*.bin > sha256.txt)
