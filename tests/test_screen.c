@@ -101,6 +101,7 @@ int main(int argc, char **argv)
     char json[1400];
     settings_defaults(&s);
     size_t n = settings_json(&s, json, sizeof(json));
+    check("brillo medio de fabrica", s.brightness == 1);
     check("contraseña de fabrica, avisada y sin mostrar", n < sizeof(json) &&
           !strcmp(s.web_password, "12345678") && !strstr(json, "12345678") &&
           strstr(json, "\"factory_password\":true"));

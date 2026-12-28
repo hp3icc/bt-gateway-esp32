@@ -16,11 +16,11 @@ label{display:block;margin:0 0 12px;font-size:.92rem;color:var(--soft)}
 input,select,button{font:inherit;width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);margin-top:4px}
 button{background:var(--main);color:#fff;border:0;font-weight:600;cursor:pointer}button.plain{width:auto;background:none;color:var(--main);padding:10px 4px;margin:0}
 :focus-visible{outline:3px solid var(--main);outline-offset:2px}
-h3{font-size:.95rem;margin:20px 0 10px;padding-top:16px;border-top:1px solid var(--line)}button.red{background:#b42318}.half{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.two{display:grid;grid-template-columns:2fr 1fr;gap:0 12px}[hidden]{display:none!important}#note,#why{min-height:1.4em;margin:10px 0 0}
+summary{cursor:pointer;margin-top:12px;color:var(--main)}h3{font-size:.95rem;margin:20px 0 10px;padding-top:16px;border-top:1px solid var(--line)}button.red{background:#b42318}.half{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.two{display:grid;grid-template-columns:2fr 1fr;gap:0 12px}[hidden]{display:none!important}#note,#why{min-height:1.4em;margin:10px 0 0}
 </style></head><body><main>
 <div class="top"><h1>bt-gateway</h1><button class="plain" id="out" hidden>Salir</button></div>
 <section aria-live="polite"><div id="state">…</div><div id="detail"></div>
-<dl><dt>Modo</dt><dd id="mode"></dd><dt>Servidor</dt><dd id="net"></dd><dt>Teléfono</dt><dd id="phone"></dd><dt>Internet</dt><dd id="inet"></dd></dl></section>
+<dl><dt>Modo</dt><dd id="mode"></dd><dt>Servidor</dt><dd id="net"></dd><dt>Teléfono</dt><dd id="phone"></dd><dt>Internet</dt><dd id="inet"></dd></dl><details><summary>Audio del teléfono</summary><dl><dt>Llamadas (micrófono)</dt><dd id="hfp"></dd><dt>Multimedia</dt><dd id="a2dp"></dd><dt>Micrófono Bluetooth</dt><dd id="mic"></dd><dt>Suena por llamadas</dt><dd id="lcall"></dd><dt>Suena por multimedia</dt><dd id="lmusic"></dd></dl></details></section>
 <section id="enter" hidden><h2>Ajustes</h2><form id="login">
 <label>Contraseña<input type="password" name="password" autocomplete="current-password" required></label>
 <button>Entrar</button><p id="why" class="bad" role="alert"></p></form></section>
@@ -65,6 +65,8 @@ $('warn').hidden=!s.factory_password;form.dmr_password.placeholder=s.dmr_passwor
 async function tick(){try{const s=await api('status');
 put('state',s.talker?'Habla '+s.talker:s.sending?'Transmitiendo a la red':s.state=='app'?'Habla la app':s.state=='telefono'?'Enviando a la app':'Libre');
 $('detail').textContent=s.mode=='eco'?'Devuelve a la app lo que oye':s.online?'':s.problem;
+if(s.mic_refused)$('detail').textContent='El teléfono no abre el micrófono Bluetooth: la app no oye a la placa. Mira en sus ajustes el audio y los permisos de Bluetooth.';
+const db=v=>v>-90?v+' dB':'silencio';put('hfp',s.phone?'conectado':'NO',!!s.phone);put('a2dp',s.music?'conectado':'NO',!!s.music);put('mic',s.mic?'abierto':'cerrado');put('lcall',db(s.call_level));put('lmusic',db(s.music_level));
 put('mode',NAMES[s.mode]);put('net',s.mode=='eco'?'no se usa':s.online?'conectado':'sin conexión',s.mode=='eco'?null:s.online);
 put('phone',s.pairing>0?'esperando uno nuevo ('+s.pairing+' s)':s.pairing<0?'ninguno: empareja bt-gateway-esp32':!s.phone?'sin conectar':!s.keyboard?'falta el teclado':'conectado',s.phone&&s.keyboard);put('inet',s.internet?'bien':'sin respuesta',s.internet);
 if(logged!=s.logged){logged=s.logged;$('enter').hidden=!!logged;$('config').hidden=$('out').hidden=$('danger').hidden=$('phones').hidden=!logged;if(logged)load()}

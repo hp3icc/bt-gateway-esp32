@@ -11,6 +11,9 @@ struct gateway_status {
     bool phone, keyboard, music, mic;
     bool cable, rotated;
     int brightness;
+    /* para saber que falla con cada telefono: dBFS del ultimo segundo */
+    int call_level, music_level;
+    bool mic_refused;                     /* no abrio el microfono al pedirlo */
     int pairing;                          /* como bt_pairing() */
     int reset_in;                         /* segundos para borrar todo; 0: no */
     char where[32];                       /* TG o sala */

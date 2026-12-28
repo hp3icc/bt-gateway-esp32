@@ -39,6 +39,7 @@ static int key_down_ms, key_up_ms, opens, asked_open;
 static bool app_opens = true;             /* la app abre la voz con F11 */
 static bool music;                        /* la app suena por musica */
 static int talk_from, talk_to;            /* cuando habla la otra estacion */
+static bool no_mic;                       /* el telefono lo niega */
 static bool abrupt;                       /* y corta sin mandar silencio */
 static int16_t mic[32 * RATE];            /* lo que oye el telefono */
 static int mic_n;
@@ -245,7 +246,7 @@ bool bt_key(bool down)
 void bt_open_voice(void)
 {
     asked_open++;
-    bt.sco = true;
+    bt.sco = !no_mic;
 }
 void bt_start(const char *name) {}
 void bt_tick(void) {}
@@ -299,6 +300,7 @@ static void scene(const char *name, int seconds)
     printf("--- %s\n", name);
     logs[0] = 0;
     now = 1;
+    mic_refused = false;
     erased = restarts = pairs = taps = 0;
     was_down = true;
     pressed = 0;
@@ -448,9 +450,20 @@ int main(void)
     net_to = 9000;
     scene("DMR: habla la red", 14);
     check("la app oye la voz entera", fabsf(sound() - 4) < 0.15f);
+    check("sin aviso de microfono", !mic_refused);
     check("con la tecla pulsada una vez", !key && count("F11 pulsada") == 1);
     check("sin cortes", count("0 cortes") == count("cortes"));
     check("y no se devuelve a la red", sends == 0);
+
+    app_opens = false;
+    no_mic = true;
+    net_to = 14000;
+    scene("DMR: el telefono no abre el microfono", 13);
+    check("la web lo dira, con la tecla pulsada mientras hablan",
+          mic_refused && key && sound() == 0);
+    app_opens = true;
+    no_mic = false;
+    net_to = 9000;
 
     talk_from = 4000;
     talk_to = 8000;

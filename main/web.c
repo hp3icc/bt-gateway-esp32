@@ -104,7 +104,7 @@ static esp_err_t page(httpd_req_t *req)
 static esp_err_t status(httpd_req_t *req)
 {
     struct gateway_status g;
-    char problem[200], talker[100], json[700];
+    char problem[200], talker[100], json[900];
     gateway_get(&g);
     json_text(problem, sizeof(problem), g.link.problem);
     json_text(talker, sizeof(talker), g.link.talker);
@@ -112,11 +112,13 @@ static esp_err_t status(httpd_req_t *req)
              "{\"version\":\"%s\",\"mode\":\"%s\",\"state\":\"%s\","
              "\"phone\":%d,\"keyboard\":%d,\"mic\":%d,\"online\":%d,"
              "\"problem\":%s,\"talker\":%s,\"sending\":%d,\"internet\":%d,"
-             "\"pairing\":%d,\"logged\":%d}", esp_app_get_description()->version,
+             "\"pairing\":%d,\"music\":%d,\"call_level\":%d,\"music_level\":%d,"
+             "\"mic_refused\":%d,\"logged\":%d}", esp_app_get_description()->version,
              MODE_NAMES[g.mode], g.state, g.phone, g.keyboard, g.mic,
              g.link.online, problem, talker,
              g.link.sending && !g.link.announcing, net_internet(),
-             g.pairing, session_of(req) >= 0);
+             g.pairing, g.music, g.call_level, g.music_level, g.mic_refused,
+             session_of(req) >= 0);
     return answer(req, "200 OK", json);
 }
 

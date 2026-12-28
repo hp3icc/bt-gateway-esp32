@@ -23,6 +23,7 @@ void settings_defaults(struct settings *s)
     s->dmr_slot = 2;
     strcpy(s->dmr_options, "auto");
     s->ysf_port = 42000;
+    s->brightness = 1;
     strcpy(s->net_mask, "255.255.255.0");
     strcpy(s->web_password, FACTORY_PASSWORD);
 }

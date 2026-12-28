@@ -2,15 +2,15 @@
 
 Versión de [bt-gateway](https://github.com/hp3icc/bt-gateway) para ESP32, sin Raspberry: une una app PTT de Android con DMR o YSF.
 
-**Estado: 1.1.0.** En una ZUM AMBE real están confirmados el Bluetooth, el AMBE3000, la red por DHCP, los modos eco, APP DMR y APP YSF
+**Estado: 1.1.1.** En una ZUM AMBE real están confirmados el Bluetooth, el AMBE3000, la red por DHCP, los modos eco, APP DMR y APP YSF
 con audio en los dos sentidos, y la pantalla OLED. La dirección fija, el borrado completo y la nueva forma de emparejar pasan las
 pruebas en un PC, pero **aún no se han probado en la placa**.
 
 | Archivo en `firmware/` | Placa | Se graba en |
 |---|---|---|
-| `bt-gateway-esp32-1.1.0-zum-actualizar.bin` | ZUM AMBE que ya tiene bt-gateway-esp32 | `0x10000` |
-| `bt-gateway-esp32-1.1.0-zum.bin` | ZUM AMBE, la primera vez | `0x0` |
-| `bt-gateway-esp32-1.1.0-devkit.bin` | ESP32 DevKit V1 (solo eco) | `0x0` |
+| `bt-gateway-esp32-1.1.1-zum-actualizar.bin` | ZUM AMBE que ya tiene bt-gateway-esp32 | `0x10000` |
+| `bt-gateway-esp32-1.1.1-zum.bin` | ZUM AMBE, la primera vez | `0x0` |
+| `bt-gateway-esp32-1.1.1-devkit.bin` | ESP32 DevKit V1 (solo eco) | `0x0` |
 
 El de actualizar conserva los ajustes y el teléfono emparejado. Los que terminan en `-cvsd` usan la voz Bluetooth sencilla: solo
 hacen falta si la voz se corta.
@@ -38,13 +38,13 @@ esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 zum-origi
 La primera vez:
 
 ```
-esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 bt-gateway-esp32-1.1.0-zum.bin
+esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 bt-gateway-esp32-1.1.1-zum.bin
 ```
 
 Para actualizar (fíjate en `0x10000`):
 
 ```
-esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x10000 bt-gateway-esp32-1.1.0-zum-actualizar.bin
+esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x10000 bt-gateway-esp32-1.1.1-zum-actualizar.bin
 ```
 
 ## Configurar
@@ -60,8 +60,8 @@ se guardan sin cifrar: quien tenga la placa en la mano puede leerlas. La página
 
 La red puede ser automática (DHCP) o con dirección fija. No hay wifi, a propósito: compartiría la única radio con la voz Bluetooth.
 
-La pantalla OLED es opcional: sin ella, o si se desconecta en marcha, todo lo demás funciona igual. Viene con el brillo al mínimo; se
-sube desde la página.
+La pantalla OLED es opcional: sin ella, o si se desconecta en marcha, todo lo demás funciona igual. Viene con brillo medio y se
+atenúa al mínimo tras 5 minutos sin voz; se cambia desde la página.
 
 ### El botón AP
 
@@ -83,6 +83,13 @@ sigue el de antes. **Olvidar teléfono**, en la página, lo borra al momento.
 Si el teléfono borra la placa en sus ajustes, la placa lo detecta en su siguiente intento de conexión, lo olvida y queda visible para
 emparejar. Fuera de esos momentos no es visible ni acepta a nadie.
 
+### Si la app detecta el PTT pero no hay audio
+
+La tecla y el sonido van por conexiones distintas. En la página, abre **Audio del teléfono**: dice si están conectadas las llamadas y
+la multimedia, si el teléfono abrió el micrófono Bluetooth y con qué nivel suena la app. En el teléfono, revisa que **Llamadas** y
+**Audio multimedia** estén activas para `bt-gateway-esp32`, que la app tenga permiso de Bluetooth o «Dispositivos cercanos» y de
+micrófono, que use el audio Bluetooth y que el volumen no esté bajo.
+
 ### Los modos
 
 | Modo | Qué hace |
@@ -103,14 +110,14 @@ Desde el navegador, sin instalar nada:
 2. Abre <https://espressif.github.io/esptool-js/> en Chrome o Edge, en un PC.
 3. En *Program*, elige 460800 baudios, pulsa **Connect** y selecciona el puerto de la placa. Si no conecta, mantén pulsado **BOOT**
    mientras lo intentas. Si no aparece ningún puerto, falta el controlador del chip USB (CP2102 o CH340).
-4. En *Flash Address* pon `0x0` y elige `firmware/bt-gateway-esp32-1.1.0-devkit.bin`.
+4. En *Flash Address* pon `0x0` y elige `firmware/bt-gateway-esp32-1.1.1-devkit.bin`.
 5. Pulsa **Program** y, al terminar, el botón **EN** de la placa.
 
 O desde Linux o una Raspberry:
 
 ```
 pip install esptool
-esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 firmware/bt-gateway-esp32-1.1.0-devkit.bin
+esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 firmware/bt-gateway-esp32-1.1.1-devkit.bin
 ```
 
 Para ver el registro, usa *Console* a 115200 en la misma página, o `python3 -m serial.tools.miniterm /dev/ttyUSB0 115200`.

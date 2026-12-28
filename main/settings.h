@@ -24,7 +24,7 @@ struct settings {
     bool net_static;                      /* direccion fija; si no, DHCP */
     char net_ip[16], net_mask[16], net_gateway[16], net_dns[16];
     bool oled_rotated;
-    uint8_t brightness;                   /* de la pantalla: 0, minimo */
+    uint8_t brightness;                   /* de la pantalla, en BRIGHTNESS */
     char web_password[33];
 };
 

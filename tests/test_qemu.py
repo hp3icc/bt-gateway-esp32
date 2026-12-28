@@ -153,6 +153,7 @@ try:
     st = web("/api/status")[1]
     check(f"la web dice quien habla: {st['talker']}, {st['state']}",
           st["talker"] == "ID 7140099" and st["state"] == "telefono")
+    check(f"la web dice por donde suena la app: {st}", st["music"] == 1)
     h = heard(b, 12)
     check(f"la app oye la voz entera: {h[0]} s a {h[1]} dBFS, {h[2]} huecos",
           2.8 < h[0] < 3.4 and h[1] > -26 and h[2] == 0)
@@ -269,7 +270,7 @@ try:
     s, r = web("/api/settings")
     check("no queda nada", s == 200 and r["callsign"] == "" and
           r["dmr_password_set"] is False and r["mode"] == "eco" and
-          r["factory_password"] is True and r["brightness"] == "minimo")
+          r["factory_password"] is True and r["brightness"] == "medio")
     bad = [x for x in b.log if re.search(r"assert|abort", x)]
     check("sin errores internos", not bad)
 finally:

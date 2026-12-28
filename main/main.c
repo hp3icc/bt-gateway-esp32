@@ -69,8 +69,17 @@ static StreamBufferHandle_t incoming;
 static volatile bool from_call;
 static volatile uint32_t dropped;
 
+/* Lo mas fuerte que llega por cada via, se use o no: 0 llamada, 1 musica */
+static volatile float peak[2] = {NO_LEVEL, NO_LEVEL};
+static int level[2] = {(int)NO_LEVEL, (int)NO_LEVEL};
+static bool mic_refused;
+
 void on_phone_audio(const int16_t *x, int n, bool call)
 {
+    float now = n > 0 ? audio_dbfs(x, n) : NO_LEVEL;
+    if (now > peak[!call]) {
+        peak[!call] = now;
+    }
     /* con la voz abierta, la musica no cuenta */
     if (n <= 0 || (!call && bt.sco)) {
         return;
@@ -337,6 +346,7 @@ static void step(void)
         break;
     case OPENING:                         /* a que el telefono abra la voz */
         if (bt.sco && elapsed() > 0.4f) {
+            mic_refused = false;
             beeps.n = 0;
             source = by_button ? BEEPS : ECHO;
             ESP_LOGI(TAG, "enviando %s", by_button  ? "pitidos"
@@ -348,6 +358,7 @@ static void step(void)
             ESP_LOGW(TAG, "la app no abrio el microfono: lo pido yo");
             bt_open_voice();
         } else if (elapsed() > 6) {
+            mic_refused = true;
             if (time_to_warn()) {
                 ESP_LOGE(TAG, "el telefono no abre el microfono Bluetooth");
             }
@@ -489,7 +500,9 @@ static void publish(void)
         .keyboard = bt.hid, .music = bt.a2dp, .mic = bt.sco,
         .cable = net_cable(), .rotated = cfg.oled_rotated,
         .brightness = cfg.brightness,
-        .reset_in = erase_in, .pairing = bt_pairing()};
+        .reset_in = erase_in, .pairing = bt_pairing(),
+        .call_level = level[0], .music_level = level[1],
+        .mic_refused = mic_refused};
     if (cfg.mode == MODE_DMR) {
         snprintf(shown.where, sizeof(shown.where), "TG %" PRIu32, cfg.dmr_tg);
     } else if (cfg.mode == MODE_YSF) {
@@ -524,9 +537,10 @@ static void light(int ms)
 static void status(void)
 {
     ESP_LOGI(TAG, "auricular %s, teclado %s, musica %s, microfono %s; "
+             "llega: llamada %d dBFS, musica %d dBFS; "
              "memoria libre %u (minimo %u)%s", bt.hfp ? "si" : "NO",
              bt.hid ? "si" : "NO", bt.a2dp ? "si" : "NO",
-             bt.sco ? "abierto" : "cerrado",
+             bt.sco ? "abierto" : "cerrado", level[0], level[1],
              (unsigned)esp_get_free_heap_size(),
              (unsigned)esp_get_minimum_free_heap_size(),
              dropped ? "; SE PERDIO AUDIO POR FALTA DE TIEMPO" : "");
@@ -564,6 +578,11 @@ static void run(void *arg)
         light(now / 1000);
         if (now - second > 1000000) {
             second = now;
+            for (int i = 0; i < 2; i++) {
+                level[i] = peak[i];
+                peak[i] = NO_LEVEL;
+            }
+            mic_refused = mic_refused && bt.hfp && !bt.sco;
             bt_tick();
             if (++seconds % REPORT_SECONDS == 0) {
                 status();
