@@ -171,15 +171,56 @@ async function update() {
   await finish("Actualizado. Conserva los ajustes y el teléfono emparejado.");
 }
 
+function crc32(bytes) {
+  let c = -1;
+  for (const b of bytes) {
+    c ^= b;
+    for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+  }
+  return ~c >>> 0;
+}
+
+/** Saca de un zip el .bin del firmware, y comprueba su suma. Null si no hay. */
+async function unzip(zip) {
+  const v = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  let end = zip.length - 22;
+  while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) return null;
+  let at = v.getUint32(end + 16, true);
+  for (let left = v.getUint16(end + 10, true); left && v.getUint32(at, true) === 0x02014b50; left--) {
+    const name = v.getUint16(at + 28, true);
+    const size = v.getUint32(at + 24, true);
+    const file = text(zip.subarray(at + 46, at + 46 + name));
+    if (/\.bin$/i.test(file) && !/(^|\/)(\._|__MACOSX)/.test(file) && size > APP && size <= FLASH) {
+      const from = v.getUint32(at + 42, true);
+      const start = from + 30 + v.getUint16(from + 26, true) + v.getUint16(from + 28, true);
+      const packed = zip.subarray(start, start + v.getUint32(at + 20, true));
+      const data = v.getUint16(at + 10, true) === 0 ? packed : new Uint8Array(await new Response(
+        new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+      return data.length === size && crc32(data) === v.getUint32(at + 16, true) ? data : null;
+    }
+    at += 46 + name + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+  }
+  return null;
+}
+
 async function restore() {
   const file = $("file").files[0];
-  const data = new Uint8Array(await file.arrayBuffer());
+  let data = new Uint8Array(await file.arrayBuffer());
+  const zipped = data[0] === 0x50 && data[1] === 0x4b;
+  if (zipped) {
+    data = await unzip(data).catch(() => null);
+    if (!data) {
+      say("Ese zip está dañado o no trae el firmware. Descárgalo otra vez. No he cambiado nada.", "bad");
+      return;
+    }
+  }
   // una copia de toda la memoria, o el .bin original, que empieza en 0
   const copy = data.length === FLASH && data[0x1000] === 0xe9;
   const image = data.length > APP && data.length < FLASH && data[0x1000] === 0xe9 &&
     data[0x8000] === 0xaa && data[0x8001] === 0x50;
   if (!copy && !image) {
-    say("Ese archivo no sirve: elige tu copia o el .bin original completo. No he cambiado nada.", "bad");
+    say("Ese archivo no sirve: elige tu copia, o el zip o el .bin original. No he cambiado nada.", "bad");
     return;
   }
   const other = /-([0-9a-f]{12})\b/i.exec(file.name)?.[1].toLowerCase();
@@ -188,7 +229,7 @@ async function restore() {
   if (other && other !== board.mac && !confirm("Esta copia es de otra placa. ¿Grabarla de todos modos?")) return;
   if (image) say("Borrando la placa…");
   await write(0, data, "Restaurando", image);
-  await finish(copy ? "Restaurado: la placa vuelve a estar como en la copia."
+  await finish(copy && !zipped ? "Restaurado: la placa vuelve a estar como en la copia."
     : "Restaurado el firmware de ese archivo. Tendrás que configurarlo de nuevo.");
 }
 

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 
 from playwright.sync_api import sync_playwright
 
@@ -227,6 +228,29 @@ with sync_playwright() as p:
     g.click("#restore")
     check("lo graba", said("Restaurado el firmware"))
     check("y no queda nada de lo anterior", memory() ==
+          bytes(vendor) + b"\xff" * (SIZE - len(vendor)))
+
+    print("--- el zip de ZUM Radio, sin descomprimir")
+    z = "/tmp/zumambev1.4_.zip"
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
+        f.writestr("zumambev1.4/esptool.exe", b"MZ" + rnd.randbytes(300000))
+        f.writestr("zumambev1.4/zumambev1.4.bin", bytes(vendor))
+    power(now)
+    connect()
+    bad = bytearray(open(z, "rb").read())
+    bad[len(bad) // 2] ^= 0xFF
+    open("/tmp/malo.zip", "wb").write(bad)
+    with zipfile.ZipFile("/tmp/vacio.zip", "w") as f:
+        f.writestr("esptool.exe", b"MZ")
+    for wrong in "/tmp/malo.zip", "/tmp/vacio.zip":
+        g.evaluate("document.getElementById('said').textContent = ''")
+        g.set_input_files("#file", wrong)
+        g.click("#restore")
+        check("rechaza " + wrong, said("No he cambiado nada", 10))
+    g.set_input_files("#file", z)
+    g.click("#restore")
+    check("graba el .bin del zip", said("Restaurado el firmware"))
+    check("y la memoria es la del .bin", memory() ==
           bytes(vendor) + b"\xff" * (SIZE - len(vendor)))
 
     print("--- problemas")

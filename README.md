@@ -27,8 +27,8 @@ hacen falta si la voz se corta.
 
 `docs/index.html` es un flasheador en un solo archivo, con el firmware dentro. Ábrelo con **Chrome o Edge en un PC**, con la ZUM AMBE
 conectada por USB. Permite guardar una copia del firmware original, instalar, actualizar conservando los ajustes, y restaurar esa
-copia o un `.bin` original. Quien no tenga copia puede volver con el
-[instalador de PA7LIM](https://www.pa7lim.nl/zumambe/), que ofrece las versiones 1.4 y 1.5. Ningún archivo sale del PC. Lo que sigue es lo mismo, desde la consola.
+copia. Quien no tenga copia puede descargar la 1.3 o la 1.4 de [ZUM Radio](https://zumradio.com/downloads.html) y elegir el zip tal
+cual, o usar el [instalador de PA7LIM](https://www.pa7lim.nl/zumambe/) para la 1.4 y la 1.5. Ningún archivo sale del PC. Lo que sigue es lo mismo, desde la consola.
 
 ## ZUM AMBE: primero, la copia de seguridad
 

@@ -10,7 +10,7 @@
 main{max-width:640px;margin:auto;padding:24px 16px 48px}h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:0 0 6px}
 p{margin:0 0 12px}.soft{color:var(--soft)}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-top:16px}
 button{font:inherit;font-weight:600;padding:11px 18px;border:0;border-radius:8px;background:var(--main);color:#fff;cursor:pointer}
-button.plain{background:none;color:var(--main);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}
+.button{font-weight:600;padding:10px 18px;border:1px solid var(--line);border-radius:8px;text-decoration:none}button.plain{background:none;color:var(--main);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}
 :focus-visible{outline:3px solid var(--main);outline-offset:2px}.row{display:flex;gap:10px;flex-wrap:wrap}
 label{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px}input[type=file]{font:inherit;max-width:100%;margin-bottom:12px}
 dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0}dt{color:var(--soft)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
@@ -25,17 +25,19 @@ a{color:var(--main)}progress{width:100%;height:10px;margin-top:10px;accent-color
 <section><h2>Tu placa</h2><dl><dt>Firmware actual</dt><dd id="now"></dd><dt>Identificador</dt><dd id="mac"></dd></dl></section>
 <section><h2>1. Guardar una copia</h2><p class="soft" id="copyof"></p><button id="backup" class="plain">Guardar copia</button></section>
 <section><h2>2. Instalar bt-gateway-esp32</h2>
-<label id="need"><input type="checkbox" id="have"> <span>Ya tengo una copia de esta placa, o no la necesito: volveré con el instalador de PA7LIM</span></label>
+<label id="need"><input type="checkbox" id="have"> <span>Ya tengo una copia de esta placa, o no la necesito: volveré con el firmware de ZUM Radio</span></label>
 <div class="row"><button id="update">Actualizar y conservar ajustes</button><button id="install">Instalar desde cero</button></div></section>
 <section><h2>Volver al firmware original</h2>
-<p class="soft"><strong>Con tu copia:</strong> elígela aquí. Recuperas también lo que tenía configurado la placa. El archivo no sale de este PC.</p>
-<input type="file" id="file" accept=".bin" aria-label="Copia o firmware original"><br><button id="restore" class="plain">Restaurar</button>
-<p class="soft" style="margin:16px 0 0"><strong>Sin copia:</strong> David PA7LIM ofrece las versiones 1.4 y 1.5 (beta) en <a href="https://www.pa7lim.nl/zumambe/" target="_blank" rel="noopener">su propio instalador</a>. Cierra antes esta página, para que suelte el puerto USB. Si ya tienes el archivo .bin original, también puedes elegirlo arriba.</p></section>
+<p class="soft"><strong>Con tu copia:</strong> elígela abajo. Recuperas también lo que tenía configurado la placa.</p>
+<p class="soft"><strong>Sin copia:</strong> descarga una versión de ZUM Radio y elige abajo el zip, sin descomprimirlo. Guárdalo para otra vez.</p>
+<p class="row"><a class="button" href="https://pub-1ffe0901b8864667beaec886a1ee597a.r2.dev/downloads/zumambev1.4_.zip" rel="noopener noreferrer">Descargar 1.4</a><a class="button" href="https://pub-1ffe0901b8864667beaec886a1ee597a.r2.dev/downloads/zumambev1.3_.zip" rel="noopener noreferrer">Descargar 1.3</a></p>
+<input type="file" id="file" accept=".bin,.zip" aria-label="Copia, zip o .bin original"><br><button id="restore" class="plain">Restaurar</button>
+<p class="soft" style="margin:16px 0 0">El archivo que elijas no sale de este PC. La versión 1.5 (beta) está en <a href="https://www.pa7lim.nl/zumambe/" target="_blank" rel="noopener">el instalador de David PA7LIM</a>; cierra antes esta página, para que suelte el puerto USB.</p></section>
 </div>
 <section><h2>Antes de empezar</h2><ol class="soft"><li>Usa Chrome o Edge en un PC. No sirve un teléfono.</li>
 <li>Cierra cualquier consola que esté usando la placa.</li>
 <li>No desconectes el USB mientras trabaja. Si se corta, repite el paso: la placa se puede volver a grabar.</li></ol></section>
-<p class="soft" style="margin-top:20px;font-size:.88rem">Software libre, GPL-3.0. Usa <span>esptool-js</span> de Espressif (Apache-2.0) y js-md5 (MIT). Mientras tenga este firmware, la placa no funciona como servidor AMBE.</p>
+<p class="soft" style="margin-top:20px;font-size:.88rem">Software libre, GPL-3.0. Usa <span>esptool-js</span> de Espressif (Apache-2.0) y js-md5 (MIT). El firmware original es de ZUM Radio y no forma parte de este proyecto. Mientras tenga bt-gateway, la placa no funciona como servidor AMBE.</p>
 </main>
 <script id="firmware" type="text/plain">@FIRMWARE@</script>
 <script>@SCRIPT@</script>
