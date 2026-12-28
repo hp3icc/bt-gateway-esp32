@@ -170,6 +170,7 @@ void bt_start(const char *name) {}
 void bt_tick(void) {}
 void bt_forget(void) {}
 void bt_report(void) {}
+void bt_listening(bool begin) {}
 
 /* pasa el tiempo: cada milisegundo, el telefono hace lo suyo */
 void vTaskDelay(int ms)
@@ -271,6 +272,7 @@ int main(void)
     music = true;
     scene("la app suena por musica y abre el microfono con F11", 24);
     check("vuelve la voz entera", fabsf(sound() - 3) < 0.15f);
+    check("sin perder el comienzo", sound() > 2.99f);
     check("una sola vez, sin oirse a si mismo", count("F11 pulsada") == 1);
     check("suelta la tecla", !key && count("F11 suelta") == 1);
     check("no hizo falta pedir la voz", asked_open == 0 && opens == 1);

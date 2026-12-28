@@ -21,5 +21,6 @@ void bt_start(const char *name);
 void bt_tick(void);               /* una vez por segundo: reconexion */
 bool bt_key(bool down);           /* F11 */
 void bt_open_voice(void);         /* pedirle al telefono que abra la voz */
+void bt_listening(bool begin);     /* medir el enlace mientras habla la app */
 void bt_forget(void);             /* borrar los telefonos emparejados */
 void bt_report(void);             /* calidad del enlace, al registro */

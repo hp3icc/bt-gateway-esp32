@@ -2,9 +2,8 @@
 
 Versión de [bt-gateway](https://github.com/hp3icc/bt-gateway) para ESP32, sin Raspberry: une una app PTT de Android con DMR o YSF.
 
-**Estado: 0.2.1, etapa 2.** Todavía no hay DMR ni YSF. El Bluetooth está confirmado en un DevKit V1 y en una ZUM AMBE reales; en
-la ZUM también responden el AMBE3000 y el chip de red. Falta confirmar el sonido del eco en la ZUM (la 0.2.0 perdía una cuarta
-parte de la voz y sonaba ronca) y la red con el cable conectado.
+**Estado: 0.2.2, etapa 2.** Todavía no hay DMR ni YSF. El Bluetooth está confirmado en un DevKit V1 y en una ZUM AMBE reales. En
+la ZUM el AMBE3000 funciona y el eco vuelve entero; queda algún corte pequeño por estudiar y probar la red con el cable conectado.
 
 | Etapa | Placa | Qué hace |
 |---|---|---|
@@ -15,8 +14,8 @@ parte de la voz y sonaba ronca) y la red con el cable conectado.
 
 | Archivo en `firmware/` | Placa |
 |---|---|
-| `bt-gateway-esp32-0.2.1-zum.bin` | ZUM AMBE |
-| `bt-gateway-esp32-0.2.1-devkit.bin` | ESP32 DevKit V1 |
+| `bt-gateway-esp32-0.2.2-zum.bin` | ZUM AMBE |
+| `bt-gateway-esp32-0.2.2-devkit.bin` | ESP32 DevKit V1 |
 
 Los que terminan en `-cvsd` usan la voz Bluetooth sencilla: menos calidad y menos trabajo. Solo hacen falta si la voz se corta.
 
@@ -41,7 +40,7 @@ esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 zum-origi
 ## Grabar la ZUM AMBE
 
 ```
-esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 firmware/bt-gateway-esp32-0.2.1-zum.bin
+esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 firmware/bt-gateway-esp32-0.2.2-zum.bin
 ```
 
 Conecta el cable de red y abre el registro a 115200. Al arrancar debe decir, entre otras cosas (los valores cambian):
@@ -65,14 +64,14 @@ Desde el navegador, sin instalar nada:
 2. Abre <https://espressif.github.io/esptool-js/> en Chrome o Edge, en un PC.
 3. En *Program*, elige 460800 baudios, pulsa **Connect** y selecciona el puerto de la placa. Si no conecta, mantén pulsado **BOOT**
    mientras lo intentas. Si no aparece ningún puerto, falta el controlador del chip USB (CP2102 o CH340).
-4. En *Flash Address* pon `0x0` y elige `firmware/bt-gateway-esp32-0.2.1-devkit.bin`.
+4. En *Flash Address* pon `0x0` y elige `firmware/bt-gateway-esp32-0.2.2-devkit.bin`.
 5. Pulsa **Program** y, al terminar, el botón **EN** de la placa.
 
 O desde Linux o una Raspberry:
 
 ```
 pip install esptool
-esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 firmware/bt-gateway-esp32-0.2.1-devkit.bin
+esptool --chip esp32 --port /dev/ttyUSB0 --baud 460800 write-flash 0x0 firmware/bt-gateway-esp32-0.2.2-devkit.bin
 ```
 
 Para ver el registro, usa *Console* a 115200 en la misma página, o `python3 -m serial.tools.miniterm /dev/ttyUSB0 115200`.
@@ -107,6 +106,13 @@ paquetes de voz: 1333 recibidos, 0 danados, 0 vacios, 0 perdidos; 1333 enviados,
 
 En la ZUM también dice cómo va el codec: `perdidas` y `cortes` deben quedarse en 0. Los segundos `enviados` deben ser los
 mismos que los `grabados`.
+
+Después de cada voz por el micrófono Bluetooth, dice cuántos paquetes del teléfono no llegaron bien. Uno suelto se disimula; varios
+seguidos se oyen como un corte. Acercar el teléfono a la placa suele bajar esa cifra:
+
+```
+de esa voz no llegaron bien 12 paquetes de 800 (1.5 %)
+```
 
 ## Compilar
 

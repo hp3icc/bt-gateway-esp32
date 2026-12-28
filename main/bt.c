@@ -50,11 +50,13 @@ bool bt_key(bool down)
                                          report) == ESP_OK;
 }
 
-/* --- visible solo mientras no haya telefono */
+/* --- visible solo mientras no haya telefono. Con todo conectado tampoco se
+ * atienden llamadas: esa escucha le quita tiempo de radio a la voz */
 static void visibility(void)
 {
     bool busy = bt.hfp || bt.a2dp || bt.hid;
-    esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE,
+    bool all = bt.hfp && bt.a2dp && bt.hid;
+    esp_bt_gap_set_scan_mode(all ? ESP_BT_NON_CONNECTABLE : ESP_BT_CONNECTABLE,
                              busy ? ESP_BT_NON_DISCOVERABLE
                                   : ESP_BT_GENERAL_DISCOVERABLE);
 }
@@ -136,6 +138,51 @@ static uint32_t voice_out(uint8_t *buf, uint32_t len)
     return len;
 }
 
+/* Las cuentas del enlace llegan mas tarde, en el orden en que se piden */
+enum { REPORT, BEGIN, END };
+static volatile uint8_t asked[8];
+static volatile uint32_t asked_n, answered_n;
+
+static void ask_counts(int why)
+{
+    if (bt.sco && asked_n - answered_n < 8) {
+        asked[asked_n % 8] = why;
+        asked_n = asked_n + 1;            /* antes: contesta otra tarea */
+        if (esp_hf_client_pkt_stat_nums_get(voice_handle) != ESP_OK) {
+            asked_n = asked_n - 1;
+        }
+    }
+}
+
+void bt_listening(bool begin)
+{
+    ask_counts(begin ? BEGIN : END);
+}
+
+static void counts(const struct hf_client_pkt_status_nums *c)
+{
+    static uint32_t total, bad;
+    static bool begun;
+    uint32_t bad_now = c->rx_err + c->rx_none + c->rx_lost;
+    int why = asked_n != answered_n ? asked[answered_n % 8] : REPORT;
+    answered_n = answered_n + (asked_n != answered_n);
+    if (why == BEGIN) {
+        total = c->rx_total;
+        bad = bad_now;
+        begun = true;
+    } else if (why == END && begun && c->rx_total > total) {
+        begun = false;
+        ESP_LOGI(TAG, "de esa voz no llegaron bien %" PRIu32 " paquetes de %"
+                 PRIu32 " (%.1f %%)", bad_now - bad, c->rx_total - total,
+                 100.0f * (bad_now - bad) / (c->rx_total - total));
+    } else if (why == REPORT) {
+        ESP_LOGI(TAG, "paquetes de voz: %" PRIu32 " recibidos, %" PRIu32
+                 " danados, %" PRIu32 " vacios, %" PRIu32 " perdidos; %" PRIu32
+                 " enviados, %" PRIu32 " descartados", c->rx_total, c->rx_err,
+                 c->rx_none, c->rx_lost, c->tx_total, c->tx_discarded);
+    }
+}
+
 static void on_hfp(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *p)
 {
     switch (event) {
@@ -166,6 +213,7 @@ static void on_hfp(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *p)
             voice_since = esp_timer_get_time();
             voice_handle = p->audio_stat.sync_conn_handle;
             esp_hf_client_register_data_callback(voice_in, voice_out);
+            answered_n = asked_n;
             bt.sco = true;
             ESP_LOGI(TAG, "el telefono abrio el microfono Bluetooth (%s)",
                      bt.wide ? "mSBC, 16 kHz" : "CVSD, 8 kHz");
@@ -178,12 +226,7 @@ static void on_hfp(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *p)
         }
         break;
     case ESP_HF_CLIENT_PKT_STAT_NUMS_GET_EVT:
-        ESP_LOGI(TAG, "paquetes de voz: %" PRIu32 " recibidos, %" PRIu32
-                 " danados, %" PRIu32 " vacios, %" PRIu32 " perdidos; %" PRIu32
-                 " enviados, %" PRIu32 " descartados",
-                 p->pkt_nums.rx_total, p->pkt_nums.rx_err, p->pkt_nums.rx_none,
-                 p->pkt_nums.rx_lost, p->pkt_nums.tx_total,
-                 p->pkt_nums.tx_discarded);
+        counts(&p->pkt_nums);
         break;
     default:
         break;
@@ -210,7 +253,7 @@ void bt_report(void)
              rx_gap_us / 1000);
     rx_samples = tx_samples = rx_gap_us = 0;
     voice_since = now;
-    esp_hf_client_pkt_stat_nums_get(voice_handle);
+    ask_counts(REPORT);
 }
 
 /* --- musica (A2DP): asi suenan muchas apps mientras no abren el microfono */

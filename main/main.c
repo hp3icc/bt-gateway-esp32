@@ -101,10 +101,16 @@ static void recorded(void)
 {
     ESP_LOGI(TAG, "la app callo: %.1f s grabados, de hasta %.0f dBFS",
              voice_recorded(), loud);
+    bt_listening(false);
     vox.active = false;
     vox.above = vox.below = 0;
     enter(PAUSE);
 }
+
+/* Lo oido justo antes de detectar la voz: asi no se pierde el comienzo */
+#define BEFORE 5
+static int16_t before[BEFORE][FRAME];
+static unsigned before_n;
 
 /* 20 ms de audio de la app */
 static void heard(const int16_t *x)
@@ -115,6 +121,7 @@ static void heard(const int16_t *x)
     if (!voice_ready() || (state != IDLE && state != HEARING)) {
         vox.active = false;
         vox.above = vox.below = 0;
+        before_n = 0;
         return;
     }
     int change = vox_push(&vox, level);
@@ -122,6 +129,12 @@ static void heard(const int16_t *x)
         voice_clear();
         loud = NO_LEVEL;
         enter(HEARING);
+        bt_listening(true);
+        for (unsigned i = before_n > BEFORE ? before_n - BEFORE : 0;
+             i < before_n; i++) {
+            voice_record(before[i % BEFORE]);
+        }
+        before_n = 0;
         ESP_LOGI(TAG, "suena la app (%s)", from_call ? "llamada" : "musica");
     }
     if (state == HEARING) {
@@ -130,6 +143,8 @@ static void heard(const int16_t *x)
         if (change == -1 || !room) {
             recorded();
         }
+    } else {
+        memcpy(before[before_n++ % BEFORE], x, sizeof(before[0]));
     }
 }
 
