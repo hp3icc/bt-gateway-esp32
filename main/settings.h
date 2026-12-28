@@ -6,6 +6,7 @@
 
 enum mode { MODE_ECHO, MODE_DMR, MODE_YSF, MODES };
 extern const char *const MODE_NAMES[MODES];
+extern const char *const BRIGHTNESS[3];
 
 struct settings {
     uint8_t mode;
@@ -23,6 +24,7 @@ struct settings {
     bool net_static;                      /* direccion fija; si no, DHCP */
     char net_ip[16], net_mask[16], net_gateway[16], net_dns[16];
     bool oled_rotated;
+    uint8_t brightness;                   /* de la pantalla: 0, minimo */
     char web_password[33];
 };
 

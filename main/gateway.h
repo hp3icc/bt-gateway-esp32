@@ -10,6 +10,7 @@ struct gateway_status {
     const char *state;                    /* libre, app, telefono... */
     bool phone, keyboard, music, mic;
     bool cable, rotated;
+    int brightness;
     int reset_in;                         /* segundos para borrar todo; 0: no */
     char where[32];                       /* TG o sala */
     char address[16];

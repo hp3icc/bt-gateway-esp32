@@ -104,6 +104,8 @@ try:
     check("prueba del codec", "50 de 50" in b.wait("prueba del codec", 20))
     password = "12345678"
 
+    check("sin pantalla conectada, sigue", any(
+        "no hay pantalla" in x for x in b.log))
     print("--- web")
     time.sleep(1)
     s, html = web("/")
@@ -153,6 +155,9 @@ try:
     b.wait("termino ID", 8)
     b.key("c")
 
+    text = "\n".join(b.log)
+    check("se desconecta la pantalla y vuelve, sin afectar a nada",
+          "no responde: sigo sin ella" in text and "responde otra vez" in text)
     print("--- YSF")
     s, r = web("/api/settings", {
         "mode": "app-ysf", "ysf_server": "10.0.2.2", "ysf_dgid": "77"})
@@ -182,7 +187,7 @@ try:
                                  "net_gateway": "10.0.2.2"})
     check(f"si esta mal, no la acepta: {r}", s == 400)
     s, r = web("/api/settings", {
-        "net_mode": "fija", "net_ip": "10.0.2.15", "net_mask": "255.255.255.0",
+        "brightness": "alto", "net_mode": "fija", "net_ip": "10.0.2.15", "net_mask": "255.255.255.0",
         "net_gateway": "10.0.2.2", "net_dns": "10.0.2.3",
         "web_password": "otra clave larga"})
     check("la acepta y avisa del reinicio", s == 200 and r.get("restart"))
@@ -196,7 +201,7 @@ try:
         web("/api/login", {"password": password})[0] == 200)
     s, r = web("/api/settings")
     check("ya no avisa de contraseña de fabrica",
-          r["factory_password"] is False)
+          r["factory_password"] is False and r["brightness"] == "alto")
 
     print("--- apagar y encender")
     b.stop()
@@ -237,7 +242,7 @@ try:
     s, r = web("/api/settings")
     check("no queda nada", s == 200 and r["callsign"] == "" and
           r["dmr_password_set"] is False and r["mode"] == "eco" and
-          r["factory_password"] is True)
+          r["factory_password"] is True and r["brightness"] == "minimo")
     bad = [x for x in b.log if re.search(r"assert|Guru|abort|Backtrace", x)]
     check("sin errores internos", not bad)
 finally:

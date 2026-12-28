@@ -7,10 +7,13 @@
 
 const char *const MODE_NAMES[MODES] = {"eco", "app-dmr", "app-ysf"};
 
+const char *const BRIGHTNESS[3] = {"minimo", "medio", "alto"};
+
 const char *const SETTING_KEYS[] = {
     "mode", "callsign", "dmr_server", "dmr_port", "dmr_id", "dmr_password",
     "dmr_tg", "dmr_slot", "dmr_options", "ysf_server", "ysf_port", "ysf_dgid",
     "net_mode", "net_ip", "net_mask", "net_gateway", "net_dns", "oled",
+    "brightness",
     "web_password", NULL};
 
 void settings_defaults(struct settings *s)
@@ -148,6 +151,14 @@ const char *settings_set(struct settings *s, const char *key,
             }
         }
         return "modo desconocido";
+    } else if (!strcmp(key, "brightness")) {
+        for (int i = 0; i < 3; i++) {
+            if (!strcmp(value, BRIGHTNESS[i])) {
+                s->brightness = i;
+                return NULL;
+            }
+        }
+        return "opcion desconocida";
     } else if (!strcmp(key, "callsign")) {
         char up[sizeof(s->callsign)];
         for (const char *c = value; *c; c++) {
@@ -252,6 +263,7 @@ void settings_get(const struct settings *s, const char *key,
         {"net_ip", s->net_ip, 0}, {"net_mask", s->net_mask, 0},
         {"net_gateway", s->net_gateway, 0}, {"net_dns", s->net_dns, 0},
         {"oled", s->oled_rotated ? "girada" : "normal", 0},
+        {"brightness", BRIGHTNESS[s->brightness], 0},
         {"web_password", s->web_password, 0}};
     out[0] = 0;
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
@@ -301,10 +313,11 @@ size_t settings_json(const struct settings *s, char *out, size_t max)
         "\"dmr_password_set\":%s,\"ysf_server\":%s,\"ysf_port\":%u,"
         "\"ysf_dgid\":%u,\"net_mode\":\"%s\",\"net_ip\":\"%s\","
         "\"net_mask\":\"%s\",\"net_gateway\":\"%s\",\"net_dns\":\"%s\","
-        "\"oled\":\"%s\",\"factory_password\":%s}", MODE_NAMES[s->mode], call, dmr, s->dmr_port,
+        "\"oled\":\"%s\",\"brightness\":\"%s\",\"factory_password\":%s}", MODE_NAMES[s->mode], call, dmr, s->dmr_port,
         (unsigned long)s->dmr_id, (unsigned long)s->dmr_tg, s->dmr_slot,
         options, s->dmr_password[0] ? "true" : "false", ysf, s->ysf_port,
         s->ysf_dgid, s->net_static ? "fija" : "dhcp", s->net_ip, s->net_mask,
         s->net_gateway, s->net_dns, s->oled_rotated ? "girada" : "normal",
+        BRIGHTNESS[s->brightness],
         strcmp(s->web_password, FACTORY_PASSWORD) ? "false" : "true");
 }

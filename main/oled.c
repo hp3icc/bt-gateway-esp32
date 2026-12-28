@@ -17,8 +17,13 @@ static const char *TAG = "pantalla";
 static i2c_master_dev_handle_t dev;
 static int offset;                        /* la SH1106 tiene 132 columnas */
 
-#if CONFIG_SIMULATOR                      /* fingida: la tarea si se prueba */
-#define i2c_master_transmit(d, data, n, ms) ((void)(d), (void)(data), ESP_OK)
+#if CONFIG_SIMULATOR                      /* fingida; de 12 a 18 s, sin cable */
+static esp_err_t fake(void)
+{
+    int64_t t = esp_timer_get_time() / 1000000;
+    return t >= 12 && t < 18 ? ESP_FAIL : ESP_OK;
+}
+#define i2c_master_transmit(d, data, n, ms) ((void)(d), (void)(data), fake())
 #endif
 
 static bool command(const uint8_t *c, size_t n)
@@ -34,15 +39,27 @@ static bool turn(bool rotated)
     return command(c, sizeof(c));
 }
 
-static bool begin(void)
+static bool setup(void)
 {
-#if CONFIG_SIMULATOR
-    return true;
-#endif
     static const uint8_t INIT[] = {
         0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0x8D, 0x14,
-        0xDA, 0x12, 0x81, 0xCF, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6};
-    static const uint8_t PAGE_MODE[] = {0x20, 0x02};
+        0xDA, 0x12, 0xA4, 0xA6, 0x20, 0x02};
+    return command(INIT, sizeof(INIT));
+}
+
+/* Contraste, precarga y tension: los tres juntos bajan de verdad el brillo */
+static bool shine(int level)
+{
+    static const uint8_t LEVELS[3][3] = {
+        {0x00, 0x11, 0x00}, {0x40, 0x22, 0x20}, {0xCF, 0xF1, 0x40}};
+    uint8_t c[] = {0x81, LEVELS[level][0], 0xD9, LEVELS[level][1],
+                   0xDB, LEVELS[level][2]};
+    return command(c, sizeof(c));
+}
+
+/* false: no hay ninguna conectada */
+static bool find(void)
+{
     i2c_master_bus_config_t bus_config = {
         .i2c_port = I2C_NUM_0, .sda_io_num = OLED_SDA, .scl_io_num = OLED_SCL,
         .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
@@ -71,8 +88,7 @@ static bool begin(void)
     bool ssd1306 = id == 3 || id == 4 || id == 6 || id == 7;
     offset = ssd1306 ? 0 : 2;
     ESP_LOGI(TAG, "%s en 0x%x", ssd1306 ? "SSD1306" : "SH1106", address);
-    return command(INIT, sizeof(INIT)) &&
-           (!ssd1306 || command(PAGE_MODE, sizeof(PAGE_MODE)));
+    return true;
 }
 
 static bool send_page(int page, const uint8_t *data)
@@ -87,48 +103,60 @@ static bool send_page(int page, const uint8_t *data)
 static void show(void *arg)
 {
     static uint8_t now[SCREEN_PAGES][SCREEN_W], last[SCREEN_PAGES][SCREEN_W];
-    bool first = true, dim = false, rotated = false;
-    int busy_at = 0, fails = 0;
-    for (;; vTaskDelay(pdMS_TO_TICKS(200))) {
+    bool working = false, rotated = false, told = false;
+    int busy_at = 0, level = -1;
+    for (;; vTaskDelay(pdMS_TO_TICKS(working ? 200 : 2000))) {
         struct gateway_status g;
         int seconds = esp_timer_get_time() / 1000000;
         gateway_get(&g);
         screen_draw(now, &g, seconds);
-        if (first || g.rotated != rotated) {
-            rotated = g.rotated;
-            turn(rotated);
-            first = true;                 /* repintar entera */
-        }
-        bool ok = true;
-        for (int p = 0; p < SCREEN_PAGES && ok; p++) {
-            if (first || memcmp(now[p], last[p], SCREEN_W)) {
-                ok = send_page(p, now[p]);
-            }
-        }
-        if (first) {
-            command((const uint8_t[]){0xAF}, 1);
-        }
-        memcpy(last, now, sizeof(last));
-        first = !ok;                      /* un fallo: otra vez, entera */
-        fails = ok ? 0 : fails + 1;
-        if (fails == 25) {
-            ESP_LOGW(TAG, "dejo de responder");
-        }
         if (strcmp(g.state, "libre") || g.reset_in) {
             busy_at = seconds;
         }
-        if (dim != (seconds - busy_at > DIM_AFTER)) {
-            dim = !dim;
-            command((const uint8_t[]){0x81, dim ? 0x01 : 0xCF}, 2);
+        /* sin voz un rato, al minimo: dura mas */
+        int want = seconds - busy_at > DIM_AFTER ? 0 : g.brightness;
+        bool all = !working || g.rotated != rotated, ok = true;
+        if (!working) {                   /* recien encendida o reconectada */
+            ok = setup();
+            level = -1;
         }
+        if (ok && all) {
+            rotated = g.rotated;
+            ok = turn(rotated);
+        }
+        if (ok && want != level) {
+            level = want;
+            ok = shine(level);
+        }
+        for (int p = 0; p < SCREEN_PAGES && ok; p++) {
+            if (all || memcmp(now[p], last[p], SCREEN_W)) {
+                ok = send_page(p, now[p]);
+            }
+        }
+        if (ok && !working) {
+            ok = command((const uint8_t[]){0xAF}, 1);
+        }
+        memcpy(last, now, sizeof(last));
+        if (!ok && !told) {
+            ESP_LOGW(TAG, "no responde: sigo sin ella");
+        } else if (ok && told) {
+            ESP_LOGI(TAG, "responde otra vez");
+        }
+        told = !ok;
+        working = ok;
     }
 }
 
 void oled_start(void)
 {
-    if (begin()) {
+    bool there = find();
+    if (!there) {
+        ESP_LOGI(TAG, "no hay pantalla: sigo sin ella");
+    }
+#if CONFIG_SIMULATOR
+    there = true;                         /* y ahora, la fingida */
+#endif
+    if (there) {
         xTaskCreatePinnedToCore(show, "pantalla", 3584, NULL, 2, NULL, 1);
-    } else {
-        ESP_LOGI(TAG, "no hay pantalla");
     }
 }

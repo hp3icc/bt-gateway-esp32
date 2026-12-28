@@ -459,6 +459,7 @@ static void publish(void)
         .mode = cfg.mode, .state = NAMES[state], .phone = bt.hfp,
         .keyboard = bt.hid, .music = bt.a2dp, .mic = bt.sco,
         .cable = net_cable(), .rotated = cfg.oled_rotated,
+        .brightness = cfg.brightness,
         .reset_in = erase_in};
     if (cfg.mode == MODE_DMR) {
         snprintf(shown.where, sizeof(shown.where), "TG %" PRIu32, cfg.dmr_tg);
@@ -581,6 +582,7 @@ void app_main(void)
     /* avisos internos de Bluetooth y de la web que no indican un fallo */
     esp_log_level_set("BT_APPL", ESP_LOG_NONE);
     esp_log_level_set("BT_HCI", ESP_LOG_ERROR);
+    esp_log_level_set("i2c.master", ESP_LOG_NONE);     /* sin pantalla */
     esp_log_level_set("BT_L2CAP", ESP_LOG_ERROR);
     esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
     esp_log_level_set("httpd_txrx", ESP_LOG_ERROR);
