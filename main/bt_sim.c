@@ -92,7 +92,14 @@ void bt_simulate(int c)
 
 void bt_open_voice(void) { bt.sco = true; }
 void bt_tick(void) {}
-void bt_forget(void) {}
+void bt_forget(void) { ESP_LOGI(TAG, "OLVIDADO"); }
+static int pairing;
+void bt_pair(void)
+{
+    pairing = 120;
+    ESP_LOGI(TAG, "EMPAREJANDO");
+}
+int bt_pairing(void) { return pairing; }
 void bt_report(void) {}
 void bt_listening(bool begin) {}
 

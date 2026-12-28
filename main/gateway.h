@@ -11,6 +11,7 @@ struct gateway_status {
     bool phone, keyboard, music, mic;
     bool cable, rotated;
     int brightness;
+    int pairing;                          /* como bt_pairing() */
     int reset_in;                         /* segundos para borrar todo; 0: no */
     char where[32];                       /* TG o sala */
     char address[16];
@@ -21,3 +22,4 @@ void gateway_settings(struct settings *out);
 /* Guarda y pone en marcha. restart: cambio la red y la placa se reinicia. */
 bool gateway_apply(const struct settings *s, bool *restart);
 void gateway_erase(void);                 /* todo como de fabrica */
+void gateway_phone(bool pair);            /* emparejar otro, u olvidarlo */

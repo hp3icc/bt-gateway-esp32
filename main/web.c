@@ -112,11 +112,11 @@ static esp_err_t status(httpd_req_t *req)
              "{\"version\":\"%s\",\"mode\":\"%s\",\"state\":\"%s\","
              "\"phone\":%d,\"keyboard\":%d,\"mic\":%d,\"online\":%d,"
              "\"problem\":%s,\"talker\":%s,\"sending\":%d,\"internet\":%d,"
-             "\"logged\":%d}", esp_app_get_description()->version,
+             "\"pairing\":%d,\"logged\":%d}", esp_app_get_description()->version,
              MODE_NAMES[g.mode], g.state, g.phone, g.keyboard, g.mic,
              g.link.online, problem, talker,
              g.link.sending && !g.link.announcing, net_internet(),
-             session_of(req) >= 0);
+             g.pairing, session_of(req) >= 0);
     return answer(req, "200 OK", json);
 }
 
@@ -235,6 +235,22 @@ static esp_err_t settings_write(httpd_req_t *req)
     return answer(req, "200 OK", restart ? "{\"restart\":true}" : "{}");
 }
 
+static esp_err_t phone(httpd_req_t *req)
+{
+    if (session_of(req) < 0) {
+        return refuse(req, "401 Unauthorized", "hay que entrar");
+    }
+    cJSON *j = body(req);
+    const char *v = cJSON_GetStringValue(cJSON_GetObjectItem(j, "action"));
+    bool pair = v && !strcmp(v, "pair"), forget = v && !strcmp(v, "forget");
+    cJSON_Delete(j);
+    if (!pair && !forget) {
+        return refuse(req, "400 Bad Request", "orden no valida");
+    }
+    gateway_phone(pair);
+    return answer(req, "200 OK", "{}");
+}
+
 static esp_err_t erase(httpd_req_t *req)
 {
     if (session_of(req) < 0) {
@@ -260,11 +276,13 @@ void web_start(void)
         {.uri = "/api/settings", .method = HTTP_GET, .handler = settings_read},
         {.uri = "/api/settings", .method = HTTP_POST,
          .handler = settings_write},
+        {.uri = "/api/phone", .method = HTTP_POST, .handler = phone},
         {.uri = "/api/erase", .method = HTTP_POST, .handler = erase},
     };
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     httpd_handle_t server;
     config.stack_size = 7168;
+    config.max_uri_handlers = 10;
     config.core_id = 1;
     config.task_priority = 3;             /* la voz va primero */
     config.max_open_sockets = 4;

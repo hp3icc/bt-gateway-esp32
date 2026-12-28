@@ -33,7 +33,7 @@ static int fails;
 static char logs[60000];
 static int64_t now;
 static int clock_ms, end_ms, button, button_at, button_to;
-static int erased, restarts;
+static int erased, restarts, pairs, tap2_at;
 static bool key;
 static int key_down_ms, key_up_ms, opens, asked_open;
 static bool app_opens = true;             /* la app abre la voz con F11 */
@@ -250,6 +250,8 @@ void bt_open_voice(void)
 void bt_start(const char *name) {}
 void bt_tick(void) {}
 void bt_forget(void) {}
+void bt_pair(void) { pairs++; }
+int bt_pairing(void) { return 0; }
 void bt_report(void) {}
 void bt_listening(bool begin) {}
 
@@ -260,6 +262,7 @@ void vTaskDelay(int ms)
         now += 1000;
         clock_ms++;
         button = button_at && clock_ms >= button_at && clock_ms < button_to;
+        button |= tap2_at && clock_ms >= tap2_at && clock_ms < tap2_at + 150;
         if (clock_ms >= end_ms) {
             longjmp(done, 1);
         }
@@ -296,7 +299,7 @@ static void scene(const char *name, int seconds)
     printf("--- %s\n", name);
     logs[0] = 0;
     now = 1;
-    erased = restarts = 0;
+    erased = restarts = pairs = taps = 0;
     was_down = true;
     pressed = 0;
     clock_ms = button = mic_n = opens = asked_open = 0;
@@ -483,7 +486,18 @@ int main(void)
     scene("un toque al boton", 14);
     check("transmite pitidos 5 segundos", !key && count("enviando pitidos") == 1
           && sound() > 2.2f && sound() < 2.8f);
-    check("no borra nada", !erased && !restarts);
+    check("no borra nada ni empareja", !erased && !restarts && !pairs);
+
+    button_to = 5150;
+    tap2_at = 5400;
+    scene("dos toques", 14);
+    check("empareja y no envia pitidos", pairs == 1 && !erased &&
+          count("F11 pulsada") == 0);
+    tap2_at = 7000;
+    scene("dos toques separados", 20);
+    check("son dos veces pitidos, no emparejar", !pairs &&
+          count("F11 pulsada") >= 1);
+    tap2_at = 0;
 
     button_to = 14000;
     scene("boton 9 segundos, y se suelta", 20);

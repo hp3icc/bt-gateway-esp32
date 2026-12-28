@@ -48,7 +48,9 @@ h3{font-size:.95rem;margin:20px 0 10px;padding-top:16px;border-top:1px solid var
 <label>Brillo de la pantalla<select name="brightness"><option value="minimo">Mínimo</option><option value="medio">Medio</option><option value="alto">Alto</option></select></label>
 <label>Cambiar la contraseña de esta página (8 o más)<input type="password" name="web_password" maxlength="32" autocomplete="new-password" placeholder="sin cambios"></label>
 <button>Guardar</button><p id="note" role="status"></p></form></section>
-<section id="danger" hidden><h2>Restaurar de fábrica</h2><p>Borra los ajustes, la contraseña y el teléfono emparejado. También se hace manteniendo 10 segundos el botón AP de la placa.</p>
+<section id="phones" hidden><h2>Teléfono</h2><p>La placa usa un solo teléfono. También puedes emparejar otro con dos toques al botón AP.</p>
+<div class="half"><button type="button" id="pair">Emparejar otro</button><button type="button" id="forget" class="red">Olvidar teléfono</button></div><p id="said" role="status"></p></section>
+<section id="danger" hidden><h2>Restaurar de fábrica</h2><p>Borra los ajustes, la contraseña y el teléfono emparejado. También se hace manteniendo 10 segundos el botón AP.</p>
 <button id="erase" class="red">Borrar todo</button><p id="gone" role="status"></p></section>
 </main><script>
 const $=i=>document.getElementById(i),form=$('form');let logged=null;
@@ -64,12 +66,15 @@ async function tick(){try{const s=await api('status');
 put('state',s.talker?'Habla '+s.talker:s.sending?'Transmitiendo a la red':s.state=='app'?'Habla la app':s.state=='telefono'?'Enviando a la app':'Libre');
 $('detail').textContent=s.mode=='eco'?'Devuelve a la app lo que oye':s.online?'':s.problem;
 put('mode',NAMES[s.mode]);put('net',s.mode=='eco'?'no se usa':s.online?'conectado':'sin conexión',s.mode=='eco'?null:s.online);
-put('phone',!s.phone?'sin conectar':!s.keyboard?'falta el teclado':'conectado',s.phone&&s.keyboard);put('inet',s.internet?'bien':'sin respuesta',s.internet);
-if(logged!=s.logged){logged=s.logged;$('enter').hidden=!!logged;$('config').hidden=$('out').hidden=$('danger').hidden=!logged;if(logged)load()}
+put('phone',s.pairing>0?'esperando uno nuevo ('+s.pairing+' s)':s.pairing<0?'ninguno: empareja bt-gateway-esp32':!s.phone?'sin conectar':!s.keyboard?'falta el teclado':'conectado',s.phone&&s.keyboard);put('inet',s.internet?'bien':'sin respuesta',s.internet);
+if(logged!=s.logged){logged=s.logged;$('enter').hidden=!!logged;$('config').hidden=$('out').hidden=$('danger').hidden=$('phones').hidden=!logged;if(logged)load()}
 }catch(e){put('state','Sin respuesta');$('detail').textContent='La placa no contesta'}setTimeout(tick,1000)}
 $('login').onsubmit=async e=>{e.preventDefault();$('why').textContent='';try{await api('login',{password:e.target.password.value});e.target.reset()}catch(x){$('why').textContent=x.message}};
 const moved=b=>{put('note','La placa se reinicia con la nueva red. ',true);if(b.net_mode=='fija'){const a=document.createElement('a');a.href='http://'+b.net_ip;a.textContent='Abrir '+b.net_ip;$('note').append(a)}else $('note').append('Mira su dirección en la pantalla o en el router.')};
 $('erase').onclick=async()=>{if(!confirm('¿Borrar todos los ajustes, la contraseña y el teléfono emparejado?'))return;try{await api('erase',{sure:true});put('gone','Borrado. La placa se reinicia: contraseña 12345678, dirección automática. Borra también bt-gateway-esp32 en el Bluetooth del teléfono.',true)}catch(x){put('gone',x.message,false)}};
+const order=async(a,t)=>{try{await api('phone',{action:a});put('said',t,true)}catch(x){put('said',x.message,false)}};
+$('pair').onclick=()=>order('pair','Durante 2 minutos, busca bt-gateway-esp32 en el Bluetooth del teléfono nuevo. El anterior se borra cuando el nuevo quede emparejado.');
+$('forget').onclick=()=>confirm('¿Olvidar el teléfono emparejado?')&&order('forget','Olvidado. Borra también bt-gateway-esp32 en ese teléfono.');
 $('out').onclick=()=>api('logout',{});
 form.onsubmit=async e=>{e.preventDefault();try{const b=Object.fromEntries(new FormData(form)),r=await api('settings',b);if(r.restart)return moved(b);await load();put('note','Guardado',true)}catch(x){put('note',x.message,false)}};
 tick();

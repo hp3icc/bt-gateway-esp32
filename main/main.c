@@ -4,8 +4,8 @@
  *   red a app   la voz de la red sale por el microfono Bluetooth, con F11
  *   eco         de prueba: lo que suena en la app se graba y se le devuelve
  *
- * El boton: un toque envia pitidos a la app; 10 segundos lo borra todo, como
- * de fabrica. En el DevKit V1 solo hay eco. */
+ * El boton: un toque envia pitidos a la app; dos, permite emparejar otro
+ * telefono; 10 segundos lo borra todo, como de fabrica. En el DevKit V1 solo hay eco. */
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -222,12 +222,15 @@ static bool mic_asked, by_button;
 /* ------------------------------------------------------------- el boton */
 #define BEEP_TIME 5                       /* s de pitidos con un toque */
 #define ERASE_TIME 10                     /* s de boton para borrar todo */
+#define TAP_GAP 450                       /* ms para el segundo toque */
 #define ERASE_SHOW 3                      /* desde cuando se avisa */
 static bool was_down = true;              /* al arrancar no cuenta */
-static int64_t pressed;
+static int64_t pressed, released;
+static int taps;
 static bool tapped;
 static int erase_in;                      /* segundos que faltan; 0: no */
 static volatile int64_t erase_at, restart_at;     /* pedidos por la web */
+static volatile enum { NOTHING, PAIR, FORGET } phone_order;
 
 static void restart(bool erase)
 {
@@ -250,6 +253,8 @@ static void restart(bool erase)
     esp_restart();
 }
 
+static void let_go(void);
+
 static void watch_button(void)
 {
     int64_t now = esp_timer_get_time();
@@ -260,14 +265,33 @@ static void watch_button(void)
     if (down && !was_down) {
         pressed = now;
     } else if (!down) {
-        tapped = held > 30 && held < 1500;
+        if (held > 30 && held < 1500) {
+            taps++;
+            released = now;
+        } else if (held) {
+            taps = 0;
+        }
         pressed = 0;
+        if (taps && now - released > TAP_GAP * 1000) {
+            tapped = taps == 1;
+            if (taps == 2) {
+                phone_order = PAIR;
+            }
+            taps = 0;
+        }
     } else if (held >= ERASE_TIME * 1000) {
         restart(true);
     } else if (held >= ERASE_SHOW * 1000) {
         erase_in = ERASE_TIME - held / 1000;
     }
     was_down = down;
+    if (phone_order) {
+        if (state == OPENING || state == TALKING) {
+            let_go();
+        }
+        phone_order == PAIR ? bt_pair() : bt_forget();
+        phone_order = NOTHING;
+    }
     if (erase_at && now > erase_at) {
         restart(true);
     }
@@ -439,6 +463,11 @@ void gateway_erase(void)
     erase_at = esp_timer_get_time() + 1000000;
 }
 
+void gateway_phone(bool pair)
+{
+    phone_order = pair ? PAIR : FORGET;
+}
+
 static void publish(void)
 {
     static const char *const NAMES[] = {"libre", "app", "app", "telefono",
@@ -460,7 +489,7 @@ static void publish(void)
         .keyboard = bt.hid, .music = bt.a2dp, .mic = bt.sco,
         .cable = net_cable(), .rotated = cfg.oled_rotated,
         .brightness = cfg.brightness,
-        .reset_in = erase_in};
+        .reset_in = erase_in, .pairing = bt_pairing()};
     if (cfg.mode == MODE_DMR) {
         snprintf(shown.where, sizeof(shown.where), "TG %" PRIu32, cfg.dmr_tg);
     } else if (cfg.mode == MODE_YSF) {
@@ -597,7 +626,8 @@ void app_main(void)
 #endif
     vTaskDelay(pdMS_TO_TICKS(1000));      /* que Bluetooth tome su memoria */
     voice_begin();
-    ESP_LOGI(TAG, "boton %s: un toque, pitidos; %d segundos, borrar todo",
+    ESP_LOGI(TAG, "boton %s: 1 toque, pitidos; 2, emparejar; %d segundos, "
+             "borrar todo",
              BUTTON_NAME, ERASE_TIME);
 #if CONFIG_SIMULATOR
     ESP_LOGI(TAG, "pila sin usar al arrancar: %u",

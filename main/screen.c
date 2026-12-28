@@ -74,6 +74,8 @@ void screen_draw(uint8_t fb[SCREEN_PAGES][SCREEN_W],
         main_text = g->link.talker;
     } else if (net && g->link.sending && !g->link.announcing) {
         main_text = "TX";
+    } else if (g->pairing) {
+        main_text = "Emparejar";
     } else if (!strcmp(g->state, "app")) {
         main_text = "Habla app";
     } else if (!strcmp(g->state, "telefono")) {
@@ -85,7 +87,11 @@ void screen_draw(uint8_t fb[SCREEN_PAGES][SCREEN_W],
     }
     big(fb, 17, main_text);
 
-    if (net && !g->link.online) {
+    if (g->pairing > 0) {
+        snprintf(text, sizeof(text), "bt-gateway-esp32 %d", g->pairing);
+    } else if (g->pairing) {
+        snprintf(text, sizeof(text), "bt-gateway-esp32");
+    } else if (net && !g->link.online) {
         line = g->link.problem;
         int extra = (int)strlen(line) - 21;
         if (extra > 0 && seconds / 3 % 2) {

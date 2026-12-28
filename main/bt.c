@@ -29,6 +29,7 @@ static bool hid_ready;
 /* --- teclado: el mismo descriptor que bt-gateway, solo la parte de teclas */
 #define KEYBOARD_ID 1
 #define KEY_F11 0x44
+#define HCI_NOT_ALLOWED 0x18              /* no se admite emparejar */
 static uint8_t KEYBOARD[] = {
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, KEYBOARD_ID,
     0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
@@ -50,15 +51,71 @@ bool bt_key(bool down)
                                          report) == ESP_OK;
 }
 
-/* --- visible solo mientras no haya telefono. Con todo conectado tampoco se
- * atienden llamadas: esa escucha le quita tiempo de radio a la voz */
+/* --- emparejar: un solo telefono. Se admite uno nuevo si no hay ninguno o si
+ * se pide (dos toques, o la web), y el anterior se borra cuando el nuevo queda.
+ *
+ * El resto del tiempo se rechaza: si no, al llamar a un telefono que ya nos
+ * borro, le saldria una solicitud de emparejamiento cada pocos segundos. */
+#define PAIR_TIME 120
+static volatile int pair_left;            /* segundos de esa busqueda */
+static volatile int strikes;              /* llego al telefono y no nos quiso */
+
+/* De la pila de ESP-IDF (stack/btm_api.h): no hay funcion publica para esto */
+void BTM_SetPairableMode(unsigned char allow, unsigned char only_paired);
+
+/* Visible solo si se admite emparejar y no hay nadie. Con todo conectado
+ * tampoco se atienden llamadas: esa escucha le quita tiempo a la voz. */
 static void visibility(void)
 {
+    bool open = pair_left || !known;
     bool busy = bt.hfp || bt.a2dp || bt.hid;
+    BTM_SetPairableMode(open, false);
     bool all = bt.hfp && bt.a2dp && bt.hid;
     esp_bt_gap_set_scan_mode(all ? ESP_BT_NON_CONNECTABLE : ESP_BT_CONNECTABLE,
-                             busy ? ESP_BT_NON_DISCOVERABLE
-                                  : ESP_BT_GENERAL_DISCOVERABLE);
+                             open && !busy ? ESP_BT_GENERAL_DISCOVERABLE
+                                           : ESP_BT_NON_DISCOVERABLE);
+}
+
+static void hang_up(void)
+{
+    if (bt.hid) {
+        esp_bt_hid_device_disconnect();
+    }
+    if (bt.a2dp) {
+        esp_a2d_sink_disconnect(phone);
+    }
+    if (bt.hfp) {
+        esp_hf_client_disconnect(phone);
+    }
+}
+
+/* borra los telefonos emparejados, menos este */
+static void forget_all_but(const uint8_t *keep)
+{
+    esp_bd_addr_t list[8];
+    int n = 8;
+    if (esp_bt_gap_get_bond_device_list(&n, list) == ESP_OK) {
+        for (int i = 0; i < n; i++) {
+            if (!keep || memcmp(list[i], keep, sizeof(list[i]))) {
+                esp_bt_gap_remove_bond_device(list[i]);
+            }
+        }
+    }
+}
+
+static bool is_phone(const uint8_t *bda)
+{
+    return known && !memcmp(phone, bda, sizeof(phone));
+}
+
+/* el telefono ya no nos conoce: no volver a llamarlo */
+static void forgotten(void)
+{
+    ESP_LOGW(TAG, "el telefono borro este equipo: lo olvido");
+    known = false;
+    strikes = 0;
+    forget_all_but(NULL);
+    visibility();
 }
 
 static void remember(const uint8_t *bda)
@@ -67,24 +124,62 @@ static void remember(const uint8_t *bda)
     known = true;
 }
 
+/* La pila llama aqui cuando rechaza emparejar (enlazado con --wrap, ver
+ * CMakeLists.txt). Si es nuestro telefono, es que ya no tiene la clave: no
+ * hay otro aviso fiable de eso. Se atiende en bt_tick(). */
+static volatile bool phone_lost_key;
+unsigned char __real_btsnd_hcic_io_cap_req_neg_reply(unsigned char *bda,
+                                                     unsigned char why);
+unsigned char __wrap_btsnd_hcic_io_cap_req_neg_reply(unsigned char *bda,
+                                                     unsigned char why)
+{
+    if (why == HCI_NOT_ALLOWED && is_phone(bda)) {
+        phone_lost_key = true;
+    }
+    return __real_btsnd_hcic_io_cap_req_neg_reply(bda, why);
+}
+
 static void on_gap(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *p)
 {
     switch (event) {
     case ESP_BT_GAP_AUTH_CMPL_EVT:
         if (p->auth_cmpl.stat == ESP_BT_STATUS_SUCCESS) {
             remember(p->auth_cmpl.bda);
-            linked_for = 0;
+            linked_for = pair_left = strikes = 0;
+            forget_all_but(p->auth_cmpl.bda);
+            visibility();
             ESP_LOGI(TAG, "emparejado con %s", (char *)p->auth_cmpl.device_name);
         } else {
-            ESP_LOGE(TAG, "fallo al emparejar (%d)", p->auth_cmpl.stat);
+            ESP_LOGW(TAG, "no se pudo emparejar (%d)", p->auth_cmpl.stat);
+            if (is_phone(p->auth_cmpl.bda) && !pair_left &&
+                (p->auth_cmpl.stat == ESP_BT_STATUS_AUTH_FAILURE ||
+                 p->auth_cmpl.stat == ESP_BT_STATUS_AUTH_REJECTED)) {
+                forgotten();
+            }
         }
         break;
+    case ESP_BT_GAP_ACL_CONN_CMPL_STAT_EVT:
+        if (p->acl_conn_cmpl_stat.stat == ESP_BT_STATUS_SUCCESS &&
+            is_phone(p->acl_conn_cmpl_stat.bda)) {
+            strikes = strikes + 1;        /* se borra si conecta algo */
+        }
+        break;
+    case ESP_BT_GAP_ACL_DISCONN_CMPL_STAT_EVT: {
+        int why = p->acl_disconn_cmpl_stat.reason - ESP_BT_STATUS_BASE_FOR_HCI_ERR;
+        if (is_phone(p->acl_disconn_cmpl_stat.bda) && strikes && !pair_left &&
+            (why == ESP_HCI_ERR_AUTH_FAIL ||
+             why == ESP_HCI_ERR_PIN_OR_KEY_MISSING ||
+             why == HCI_NOT_ALLOWED)) {
+            forgotten();
+        }
+        break;
+    }
     case ESP_BT_GAP_CFM_REQ_EVT:
-        esp_bt_gap_ssp_confirm_reply(p->cfm_req.bda, true);
+        esp_bt_gap_ssp_confirm_reply(p->cfm_req.bda, pair_left || !known);
         break;
     case ESP_BT_GAP_PIN_REQ_EVT: {
         esp_bt_pin_code_t pin = {'0', '0', '0', '0'};
-        esp_bt_gap_pin_reply(p->pin_req.bda, true, 4, pin);
+        esp_bt_gap_pin_reply(p->pin_req.bda, pair_left || !known, 4, pin);
         break;
     }
     default:
@@ -188,9 +283,13 @@ static void on_hfp(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *p)
     switch (event) {
     case ESP_HF_CLIENT_CONNECTION_STATE_EVT:
         if (p->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_SLC_CONNECTED) {
-            remember(p->conn_stat.remote_bda);
             bt.hfp = true;
-            linked_for = 0;
+            if (pair_left) {              /* el de antes: ahora no */
+                hang_up();
+                break;
+            }
+            remember(p->conn_stat.remote_bda);
+            linked_for = strikes = 0;
             ESP_LOGI(TAG, "auricular conectado");
         } else if (p->conn_stat.state ==
                    ESP_HF_CLIENT_CONNECTION_STATE_DISCONNECTED) {
@@ -277,8 +376,13 @@ static void on_a2dp(esp_a2d_cb_event_t event, esp_a2d_cb_param_t *p)
 {
     if (event == ESP_A2D_CONNECTION_STATE_EVT) {
         if (p->conn_stat.state == ESP_A2D_CONNECTION_STATE_CONNECTED) {
-            remember(p->conn_stat.remote_bda);
             bt.a2dp = true;
+            if (pair_left) {
+                hang_up();
+                return;
+            }
+            remember(p->conn_stat.remote_bda);
+            strikes = 0;
             ESP_LOGI(TAG, "musica conectada");
         } else if (p->conn_stat.state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
             if (bt.a2dp) {
@@ -323,8 +427,13 @@ static void on_hid(esp_hidd_cb_event_t event, esp_hidd_cb_param_t *p)
     case ESP_HIDD_OPEN_EVT:
         if (p->open.status == ESP_HIDD_SUCCESS &&
             p->open.conn_status == ESP_HIDD_CONN_STATE_CONNECTED) {
-            remember(p->open.bd_addr);
             bt.hid = true;
+            if (pair_left) {
+                hang_up();
+                break;
+            }
+            remember(p->open.bd_addr);
+            strikes = 0;
             ESP_LOGI(TAG, "teclado conectado");
             visibility();
         } else if (p->open.status != ESP_HIDD_SUCCESS) {
@@ -358,12 +467,25 @@ void bt_tick(void)
 {
     static int wait;
     linked_for++;
-    if (!known || --wait > 0) {
+    if (phone_lost_key) {
+        phone_lost_key = false;
+        if (known && !pair_left) {
+            forgotten();
+        }
+    }
+    if (pair_left && --pair_left == 0) {
+        ESP_LOGW(TAG, "nadie se emparejo%s", known ? ": sigo con el telefono "
+                 "de antes" : "");
+        visibility();
+        wait = 0;
+    }
+    if (!known || pair_left || --wait > 0) {
         return;
     }
     if (!bt.hfp) {
         esp_hf_client_connect(phone);
-        wait = 15;
+        /* contesta pero no nos acepta: cada vez con mas calma */
+        wait = strikes < 3 ? 15 : strikes < 6 ? 60 : 300;
     } else if (linked_for > 8 && !bt.hid && hid_ready) {
         esp_bt_hid_device_connect(phone);
         wait = 10;
@@ -375,24 +497,25 @@ void bt_tick(void)
 
 void bt_forget(void)
 {
-    esp_bd_addr_t list[4];
-    int n = 4;
     known = false;
-    if (bt.hid) {
-        esp_bt_hid_device_disconnect();
-    }
-    if (bt.a2dp) {
-        esp_a2d_sink_disconnect(phone);
-    }
-    if (bt.hfp) {
-        esp_hf_client_disconnect(phone);
-    }
-    if (esp_bt_gap_get_bond_device_list(&n, list) == ESP_OK) {
-        for (int i = 0; i < n; i++) {
-            esp_bt_gap_remove_bond_device(list[i]);
-        }
-    }
-    ESP_LOGW(TAG, "telefonos olvidados: borra tambien este equipo en el telefono");
+    pair_left = strikes = 0;
+    hang_up();
+    forget_all_but(NULL);
+    visibility();
+    ESP_LOGW(TAG, "telefono olvidado: borra tambien este equipo en el telefono");
+}
+
+void bt_pair(void)
+{
+    pair_left = PAIR_TIME;
+    hang_up();
+    visibility();
+    ESP_LOGI(TAG, "visible para emparejar durante %d segundos", PAIR_TIME);
+}
+
+int bt_pairing(void)
+{
+    return pair_left ? pair_left : known ? 0 : -1;
 }
 
 void bt_start(const char *name)
@@ -430,4 +553,5 @@ void bt_start(const char *name)
     } else {
         ESP_LOGI(TAG, "empareja el telefono con \"%s\"", name);
     }
+    visibility();
 }

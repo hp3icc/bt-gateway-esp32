@@ -19,3 +19,8 @@ idf_component_register(SRCS ${srcs} INCLUDE_DIRS "."
                                      esp_http_server json mbedtls)
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter
                        -Wno-missing-field-initializers)
+if(NOT CONFIG_SIMULATOR)
+    # para saber que el telefono borro la placa: ver bt.c
+    target_link_libraries(${COMPONENT_LIB} INTERFACE
+                          "-Wl,--wrap=btsnd_hcic_io_cap_req_neg_reply")
+endif()
