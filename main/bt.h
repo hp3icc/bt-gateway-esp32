@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "sdkconfig.h"
+
 struct bt_state {
     bool hfp;                     /* perfil de llamadas conectado */
     bool sco;                     /* el telefono abrio la voz en 2 sentidos */
@@ -23,4 +25,7 @@ bool bt_key(bool down);           /* F11 */
 void bt_open_voice(void);         /* pedirle al telefono que abra la voz */
 void bt_listening(bool begin);     /* medir el enlace mientras habla la app */
 void bt_forget(void);             /* borrar los telefonos emparejados */
+#if CONFIG_SIMULATOR
+void bt_simulate(int key);        /* bt_sim.c: ordenes al telefono falso */
+#endif
 void bt_report(void);             /* calidad del enlace, al registro */

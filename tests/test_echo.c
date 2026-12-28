@@ -1,7 +1,7 @@
 /* La logica del eco completa, con un telefono simulado y el reloj acelerado.
  *
  * DevKit: gcc -Itests/stubs -Imain tests/test_echo.c main/audio.c -lm -o /tmp/t
- * ZUM: lo mismo con -DCONFIG_BOARD_ZUM=1, y un AMBEServer (UDP) en el puerto
+ * ZUM: lo mismo con -DCONFIG_BOARD_ZUM=1 y main/{ambe_bits,settings}.c, y un AMBEServer (UDP) en el puerto
  * 2460 de este equipo, por ejemplo el de emu-ambe-neo: ambeserver -s 2460 */
 #include <math.h>
 #include <setjmp.h>
@@ -29,7 +29,7 @@
 #undef TAG
 
 static int fails;
-static char logs[20000];
+static char logs[60000];
 static int64_t now;
 static int clock_ms, end_ms, button, button_at;
 static bool key;
@@ -93,6 +93,75 @@ void xStreamBufferReset(StreamBufferHandle_t s) { s->n = 0; }
 void net_start(void) {}
 bool net_up(void) { return true; }
 void net_status(void) {}
+const char *net_address(void) { return ""; }
+void web_start(void) {}
+bool store_save(const struct settings *s) { return true; }
+
+/* La conexion, vista desde main.c: la prueba decide cuando habla la red */
+static int net_mode;                      /* modo elegido */
+static bool offline;
+static int net_from, net_to;              /* cuando habla la red */
+static int sends, send_ends, taken;
+static bool sending, sending_done, net_on;
+static uint8_t speech[200][9];            /* voz de verdad, ya codificada */
+static int speech_n;
+
+void store_load(struct settings *s)
+{
+    settings_defaults(s);
+    s->mode = net_mode;
+}
+void link_start(const struct settings *s) {}
+void link_get(struct link_status *o)
+{
+    memset(o, 0, sizeof(*o));
+    o->online = !offline;
+}
+bool link_send(void)
+{
+    if (offline) {
+        return false;
+    }
+    sends++;
+    sending = true;
+    sending_done = false;
+    return true;
+}
+void link_send_end(void)
+{
+    send_ends++;
+    sending_done = true;
+}
+bool link_sending(void) { return sending; }
+void link_tick(int64_t ms)
+{
+    static int next;
+    uint8_t ambe[9];
+    if (net_mode == MODE_ECHO) {
+        return;
+    }
+    while (sending && link_take(ambe)) {
+        if (speech_n < 120 && taken >= 10) {
+            memcpy(speech[speech_n++], ambe, 9);
+        }
+        taken++;
+    }
+    if (sending && sending_done && !link_coming()) {
+        sending = false;
+    }
+    bool on = ms >= net_from && ms < net_to;
+    if (on && !net_on) {
+        next = ms;
+    } else if (!on && net_on) {
+        link_voice_end();
+    }
+    net_on = on;
+    for (; on && ms >= next; next += 60) {      /* paquetes de tres */
+        for (int i = 0; i < 3; i++) {
+            link_voice(speech[(next / 20 + i) % speech_n]);
+        }
+    }
+}
 
 /* El chip: contesta el AMBEServer, con los tiempos del puerto serie y suyos */
 static struct {
@@ -222,6 +291,11 @@ static void scene(const char *name, int seconds)
     source = SILENCE;
 #if CONFIG_BOARD_ZUM
     first = count_r = busy_until = 0;
+    sends = send_ends = taken = 0;
+    sending = sending_done = net_on = false;
+    from_net = net_done = net_blocked = false;
+    must_be_quiet = 0;
+    voice_more(false);
 #endif
     memset(&vox.above, 0, sizeof(vox) - offsetof(struct vox, above));
     bt = (struct bt_state){.hfp = true, .a2dp = true, .hid = true};
@@ -267,6 +341,7 @@ static int count(const char *what)
 int main(void)
 {
     char want[32];
+    setvbuf(stdout, NULL, _IOLBF, 0);
     talk_from = 5000;
     talk_to = 8000;
     music = true;
@@ -328,6 +403,63 @@ int main(void)
     scene("el chip tarda en aparecer", 34);
     check("lo encuentra solo y contesta", fabsf(sound() - 3) < 0.15f);
     mute_to = 0;
+#endif
+
+#if CONFIG_BOARD_ZUM
+    net_mode = MODE_DMR;
+    talk_from = 5000;
+    talk_to = 8000;
+    music = false;
+    bt.sco = false;
+    scene("DMR: habla la app", 14);
+    check("no pasa nada: el microfono esta cerrado y no hay musica", !sends);
+    music = true;
+    scene("DMR: habla la app", 14);
+    check("se transmite una vez y entera", sends == 1 && send_ends == 1 &&
+          taken > 185 && taken < 200 && !sending);
+    check("sin pulsar la tecla", count("F11 pulsada") == 0);
+
+    offline = true;
+    scene("DMR: habla la app sin conexion", 14);
+    check("avisa y no transmite", !sends &&
+          count("no se puede transmitir") == 1);
+    offline = false;
+
+    talk_from = talk_to = 0;
+    net_from = 5000;
+    net_to = 9000;
+    scene("DMR: habla la red", 14);
+    check("la app oye la voz entera", fabsf(sound() - 4) < 0.15f);
+    check("con la tecla pulsada una vez", !key && count("F11 pulsada") == 1);
+    check("sin cortes", count("0 cortes") == count("cortes"));
+    check("y no se devuelve a la red", sends == 0);
+
+    talk_from = 4000;
+    talk_to = 8000;
+    scene("DMR: la red entra mientras habla la app", 16);
+    check("primero termina la app", sends == 1 && taken > 230);
+    check("y luego se oye el resto de la red, o nada",
+          sound() < 1.1f && !key);
+
+    talk_from = 6000;
+    talk_to = 8000;
+    scene("DMR: suena la app mientras habla la red", 16);
+    check("sigue la red", sends == 0 && fabsf(sound() - 4) < 0.15f);
+
+    talk_from = talk_to = 0;
+    net_to = 200000;
+    scene("DMR: la red no suelta nunca", 204);
+    check("suelta la tecla a los 3 minutos y no insiste",
+          count("F11 pulsada") == 1 && count("F11 suelta") == 1 &&
+              count("limite de tiempo") == 1);
+
+    net_from = net_to = 0;
+    talk_from = 4000;
+    talk_to = 198000;
+    scene("DMR: la app no calla nunca", 204);
+    check("corta a los 3 minutos y no insiste",
+          sends == 1 && count("no deja de sonar") == 1);
+    net_mode = MODE_ECHO;
 #endif
 
     talk_from = talk_to = 0;

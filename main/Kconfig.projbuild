@@ -7,4 +7,9 @@ menu "bt-gateway"
         config BOARD_ZUM
             bool "ZUM AMBE Server (AMBE3000 y Ethernet)"
     endchoice
+    config SIMULATOR
+        bool "Para QEMU: sin Bluetooth ni W5500 de verdad"
+        depends on BOARD_ZUM
+        select ETH_USE_OPENETH
+        default n
 endmenu

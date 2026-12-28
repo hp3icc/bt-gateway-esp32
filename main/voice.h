@@ -14,3 +14,9 @@ void voice_replay(void);                  /* preparar la repeticion */
 void voice_mic(int16_t *x, int n);        /* desde la tarea de Bluetooth */
 bool voice_played(void);
 void voice_status(void);                  /* al registro */
+
+/* Solo en la ZUM: tramas AMBE de 9 bytes, como las de DMR */
+bool voice_take(uint8_t *ambe9);          /* saca una de las grabadas */
+bool voice_coming(void);                  /* quedan por codificar */
+bool voice_put(const uint8_t *ambe9);     /* mete una para repetirla */
+void voice_more(bool on);                 /* aun van a llegar mas */

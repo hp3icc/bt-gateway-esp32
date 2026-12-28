@@ -1,8 +1,10 @@
-/* Prueba de Bluetooth (DevKit V1) y del codec y la red (ZUM AMBE).
+/* El programa principal: une la app del telefono con DMR o YSF.
  *
- * Lo que suena en la app se graba y, al callar, se devuelve por el microfono
- * Bluetooth con F11 pulsada: un eco. Con el boton se transmite un tono.
- */
+ *   app a red   lo que suena en la app (deteccion de voz) se transmite
+ *   red a app   la voz de la red sale por el microfono Bluetooth, con F11
+ *   eco         de prueba: lo que suena en la app se graba y se le devuelve
+ *
+ * Con el boton se transmiten pitidos a la app. En el DevKit V1 solo hay eco. */
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,7 +22,11 @@
 #include "nvs_flash.h"
 #include "voice.h"
 #if CONFIG_BOARD_ZUM
+#include "freertos/semphr.h"
+#include "gateway.h"
 #include "net.h"
+#include "store.h"
+#include "web.h"
 #endif
 
 #define NAME "bt-gateway-esp32"
@@ -29,6 +35,10 @@ static const char *TAG = "eco";
 
 enum state { IDLE, HEARING, PAUSE, OPENING, TALKING, TAIL };
 static enum state state;
+static bool from_net;                     /* lo que se envia viene de la red */
+static bool net_done;                     /* y la red ya termino */
+static bool net_blocked;                  /* PTT cortado: hasta que calle */
+#define MAX_TIME 180                      /* s de PTT seguido, con DMR o YSF */
 static int64_t since;                     /* cuando empezo el estado */
 
 /* --- lo que se envia al telefono, visto desde la tarea de Bluetooth */
@@ -93,22 +103,63 @@ static void release(void)
     ESP_LOGI(TAG, "PTT: F11 suelta");
 }
 
-static struct vox vox = {.threshold = -40, .attack = 3, .hang = 30};
+static struct vox vox = {.threshold = -40, .attack = 3, .hang = 40};
+static int must_be_quiet;                 /* tramas de silencio que faltan */
+
+/* un aviso, como mucho cada 10 segundos */
+static bool time_to_warn(void)
+{
+    static int64_t next;
+    int64_t now = esp_timer_get_time();
+    if (now < next) {
+        return false;
+    }
+    next = now + 10000000;
+    return true;
+}
+
+#if CONFIG_BOARD_ZUM
+static struct settings cfg;
+#define NETWORK (cfg.mode != MODE_ECHO)
+
+static bool to_network(void)
+{
+    struct link_status link;
+    if (link_send()) {
+        return true;
+    }
+    link_get(&link);
+    if (time_to_warn()) {
+        ESP_LOGW(TAG, "no se puede transmitir: %s", link.problem);
+    }
+    return false;
+}
+#else
+#define NETWORK false
+#define link_sending() false
+#define link_send_end()
+#define to_network() false
+#endif
 static float loud;
 static int64_t last_frame;
 
 static void recorded(void)
 {
-    ESP_LOGI(TAG, "la app callo: %.1f s grabados, de hasta %.0f dBFS",
-             voice_recorded(), loud);
+    ESP_LOGI(TAG, "la app callo: %.1f s %s, de hasta %.0f dBFS",
+             voice_recorded(), NETWORK ? "de voz" : "grabados", loud);
     bt_listening(false);
     vox.active = false;
     vox.above = vox.below = 0;
-    enter(PAUSE);
+    if (NETWORK) {
+        link_send_end();
+        enter(IDLE);
+    } else {
+        enter(PAUSE);
+    }
 }
 
 /* Lo oido justo antes de detectar la voz: asi no se pierde el comienzo */
-#define BEFORE 5
+#define BEFORE 8
 static int16_t before[BEFORE][FRAME];
 static unsigned before_n;
 
@@ -124,9 +175,17 @@ static void heard(const int16_t *x)
         before_n = 0;
         return;
     }
+    if (must_be_quiet) {                  /* tras el limite de tiempo */
+        must_be_quiet = level > vox.threshold ? vox.hang : must_be_quiet - 1;
+        return;
+    }
     int change = vox_push(&vox, level);
-    if (change == 1) {
-        voice_clear();
+    bool still_sending = link_sending();
+    if (change == 1 && (!NETWORK || to_network())) {
+        /* si aun salia el final de la voz anterior, se sigue detras */
+        if (!still_sending) {
+            voice_clear();
+        }
         loud = NO_LEVEL;
         enter(HEARING);
         bt_listening(true);
@@ -140,7 +199,12 @@ static void heard(const int16_t *x)
     if (state == HEARING) {
         loud = level > loud ? level : loud;
         bool room = voice_record(x);
-        if (change == -1 || !room) {
+        bool late = NETWORK && elapsed() > MAX_TIME;
+        if (late) {
+            ESP_LOGW(TAG, "limite de tiempo: la app no deja de sonar");
+            must_be_quiet = vox.hang;
+        }
+        if (change == -1 || !room || late) {
             recorded();
         }
     } else {
@@ -148,15 +212,30 @@ static void heard(const int16_t *x)
     }
 }
 
+static bool mic_asked, by_button;
+
+static void let_go(void)
+{
+    release();
+    if (from_net && !net_done) {
+        net_blocked = true;               /* no volver a pulsar a media voz */
+    }
+    from_net = false;
+    enter(TAIL);
+}
+
 static void step(void)
 {
-    static bool asked, by_button;
+#if CONFIG_SIMULATOR
+    bool button = false;                  /* QEMU lo da siempre por pulsado */
+#else
     bool button = gpio_get_level(BUTTON) == 0;
+#endif
     switch (state) {
     case IDLE:
         if (button && bt.hfp) {
             by_button = true;
-            asked = false;
+            mic_asked = from_net = false;
             press();
             enter(OPENING);
         }
@@ -169,7 +248,7 @@ static void step(void)
         break;
     case PAUSE:
         if (elapsed() > 1.5f) {
-            by_button = asked = false;
+            by_button = mic_asked = from_net = false;
             voice_replay();
             press();
             enter(OPENING);
@@ -179,16 +258,22 @@ static void step(void)
         if (bt.sco && elapsed() > 0.4f) {
             beeps.n = 0;
             source = by_button ? BEEPS : ECHO;
-            ESP_LOGI(TAG, "enviando %s", by_button ? "pitidos" : "el eco");
+            ESP_LOGI(TAG, "enviando %s", by_button  ? "pitidos"
+                                         : from_net ? "la voz de la red"
+                                                    : "el eco");
             enter(TALKING);
-        } else if (!asked && elapsed() > 2) {
-            asked = true;
+        } else if (!mic_asked && elapsed() > 2) {
+            mic_asked = true;
             ESP_LOGW(TAG, "la app no abrio el microfono: lo pido yo");
             bt_open_voice();
         } else if (elapsed() > 6) {
-            ESP_LOGE(TAG, "el telefono no abre el microfono Bluetooth");
-            release();
-            enter(TAIL);
+            if (time_to_warn()) {
+                ESP_LOGE(TAG, "el telefono no abre el microfono Bluetooth");
+            }
+            /* con DMR o YSF, la tecla sigue pulsada mientras hablen */
+            if (!from_net || net_done || elapsed() > MAX_TIME) {
+                let_go();
+            }
         }
         break;
     case TALKING:
@@ -196,13 +281,11 @@ static void step(void)
             ESP_LOGI(TAG, "enviados %.1f s", elapsed());
             source = SILENCE;
             vTaskDelay(pdMS_TO_TICKS(200));
-            release();
-            enter(TAIL);
-        } else if (!bt.sco || elapsed() > 60) {
+            let_go();
+        } else if (!bt.sco || elapsed() > (from_net ? MAX_TIME : 60)) {
             ESP_LOGE(TAG, "%s", bt.sco ? "limite de tiempo"
                                        : "el telefono cerro el microfono");
-            release();
-            enter(TAIL);
+            let_go();
         }
         break;
     case TAIL:                            /* que el eco no se oiga a si mismo */
@@ -213,6 +296,106 @@ static void step(void)
     }
 }
 
+#if CONFIG_BOARD_ZUM
+/* ------------------------------------------------ lo que pide la conexion */
+bool link_take(uint8_t *ambe)
+{
+    return voice_take(ambe);
+}
+
+bool link_coming(void)
+{
+    return voice_coming();
+}
+
+bool link_voice(const uint8_t *ambe)
+{
+    if (!from_net) {
+        if (net_blocked || (state != IDLE && state != TAIL) || link_sending()) {
+            return false;                 /* habla la app: es semiduplex */
+        }
+        if (!bt.hfp || !bt.hid || !voice_ready()) {
+            if (time_to_warn()) {
+                ESP_LOGW(TAG, "voz de la red descartada: %s",
+                         voice_ready() ? "no hay telefono conectado"
+                                       : "el AMBE3000 no contesta");
+            }
+            return false;
+        }
+        by_button = mic_asked = net_done = false;
+        from_net = true;
+        voice_clear();
+        voice_more(true);
+        voice_replay();
+        press();
+        enter(OPENING);
+    }
+    return voice_put(ambe);
+}
+
+void link_voice_end(void)
+{
+    net_blocked = false;
+    net_done = true;
+    voice_more(false);
+}
+
+/* --------------------------------------------------- lo que pide la web */
+static SemaphoreHandle_t lock;
+static struct settings saved;             /* con el candado */
+static struct gateway_status shown;
+static volatile bool new_settings;
+
+void gateway_get(struct gateway_status *o)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    *o = shown;
+    xSemaphoreGive(lock);
+}
+
+void gateway_settings(struct settings *o)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    *o = saved;
+    xSemaphoreGive(lock);
+}
+
+bool gateway_apply(const struct settings *s)
+{
+    if (!store_save(s)) {
+        return false;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    saved = *s;
+    new_settings = true;
+    xSemaphoreGive(lock);
+    return true;
+}
+
+static void publish(void)
+{
+    static const char *const NAMES[] = {"libre", "app", "app", "telefono",
+                                        "telefono", "libre"};
+    if (new_settings) {
+        if (state == HEARING) {
+            recorded();
+        }
+        xSemaphoreTake(lock, portMAX_DELAY);
+        cfg = saved;
+        new_settings = false;
+        xSemaphoreGive(lock);
+        ESP_LOGI(TAG, "modo %s", MODE_NAMES[cfg.mode]);
+        link_start(&cfg);
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    shown = (struct gateway_status){
+        .mode = cfg.mode, .state = NAMES[state], .phone = bt.hfp,
+        .keyboard = bt.hid, .music = bt.a2dp, .mic = bt.sco};
+    link_get(&shown.link);
+    xSemaphoreGive(lock);
+}
+#endif
+
 static void light(int ms)
 {
     bool on = state == TALKING || state == OPENING ? ms / 100 % 2
@@ -221,7 +404,11 @@ static void light(int ms)
                                                    : ms / 1000 % 2;
     gpio_set_level(LED, on);
 #if CONFIG_BOARD_ZUM
-    gpio_set_level(NET_LED, net_up());
+    if (NETWORK && net_up()) {            /* fija: dentro del servidor */
+        gpio_set_level(NET_LED, shown.link.online || ms / 250 % 2);
+    } else {
+        gpio_set_level(NET_LED, net_up());
+    }
 #endif
 }
 
@@ -239,6 +426,11 @@ static void status(void)
     voice_status();
 #if CONFIG_BOARD_ZUM
     net_status();
+    if (NETWORK) {
+        ESP_LOGI(TAG, "modo %s: %s%s", MODE_NAMES[cfg.mode],
+                 shown.link.online ? "conectado" : "SIN CONEXION, ",
+                 shown.link.problem);
+    }
 #endif
 }
 
@@ -253,8 +445,12 @@ static void run(void *arg)
             heard(x);
         }
         voice_tick();
-        step();
         int64_t now = esp_timer_get_time();
+#if CONFIG_BOARD_ZUM
+        link_tick(now / 1000);
+        publish();
+#endif
+        step();
         light(now / 1000);
         if (now - second > 1000000) {
             second = now;
@@ -268,6 +464,15 @@ static void run(void *arg)
             bt_forget();
         } else if (c == 'e') {
             status();
+#if CONFIG_BOARD_ZUM
+        } else if (c == 'w') {
+            printf("web: http://%s  clave: %s\n", net_address(),
+                   saved.web_password);
+#endif
+#if CONFIG_SIMULATOR
+        } else if (c > 0) {
+            bt_simulate(c);
+#endif
         }
         vTaskDelay(pdMS_TO_TICKS(5));
     }
@@ -299,10 +504,22 @@ void app_main(void)
     configASSERT(incoming);
     bt_start(NAME);
 #if CONFIG_BOARD_ZUM
+    lock = xSemaphoreCreateMutex();
+    configASSERT(lock);
+    store_load(&saved);
+    new_settings = true;
     net_start();
+    web_start();
 #endif
     vTaskDelay(pdMS_TO_TICKS(1000));      /* que Bluetooth tome su memoria */
     voice_begin();
     ESP_LOGI(TAG, "boton %s: transmitir pitidos", BUTTON_NAME);
-    xTaskCreatePinnedToCore(run, "eco", 6144, NULL, 10, NULL, 1);
+#if CONFIG_BOARD_ZUM
+    ESP_LOGI(TAG, "tecla w en esta consola: direccion y clave de la web");
+#endif
+#if CONFIG_SIMULATOR
+    ESP_LOGI(TAG, "pila sin usar al arrancar: %u",
+             (unsigned)uxTaskGetStackHighWaterMark(NULL));
+#endif
+    xTaskCreatePinnedToCore(run, "eco", 8192, NULL, 10, NULL, 1);
 }

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bt-gateway</title>
+<style>
+:root{color-scheme:light dark;--fg:#1b2430;--bg:#f3f5f8;--card:#fff;--line:#d5dbe3;--soft:#5b6878;--ok:#15803d;--bad:#b42318;--main:#1d4ed8}
+@media(prefers-color-scheme:dark){:root{--fg:#e6ebf2;--bg:#10151c;--card:#1a212b;--line:#334050;--soft:#9aa8b8;--ok:#4ade80;--bad:#ff8a7a;--main:#3b6ef0}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:560px;margin:auto;padding:16px}h1{font-size:1.25rem;margin:0}h2{font-size:1.05rem;margin:0 0 12px}
+.top{display:flex;justify-content:space-between;align-items:center;margin:4px 0 16px;gap:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+#state{font-size:1.7rem;font-weight:700}#detail{color:var(--soft);min-height:1.45em;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:14px 0 0}dt{color:var(--soft)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+label{display:block;margin:0 0 12px;font-size:.92rem;color:var(--soft)}
+input,select,button{font:inherit;width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);margin-top:4px}
+button{background:var(--main);color:#fff;border:0;font-weight:600;cursor:pointer}button.plain{width:auto;background:none;color:var(--main);padding:10px 4px;margin:0}
+:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+.two{display:grid;grid-template-columns:2fr 1fr;gap:0 12px}[hidden]{display:none!important}#note,#why{min-height:1.4em;margin:10px 0 0}
+</style></head><body><main>
+<div class="top"><h1>bt-gateway</h1><button class="plain" id="out" hidden>Salir</button></div>
+<section aria-live="polite"><div id="state">…</div><div id="detail"></div>
+<dl><dt>Modo</dt><dd id="mode"></dd><dt>Servidor</dt><dd id="net"></dd><dt>Teléfono</dt><dd id="phone"></dd><dt>Internet</dt><dd id="inet"></dd></dl></section>
+<section id="enter" hidden><h2>Ajustes</h2><form id="login">
+<label>Contraseña<input type="password" name="password" autocomplete="current-password" required></label>
+<button>Entrar</button><p id="why" class="bad" role="alert"></p></form></section>
+<section id="config" hidden><h2>Ajustes</h2><form id="form">
+<label>Modo<select name="mode"><option value="app-dmr">APP DMR</option><option value="app-ysf">APP YSF</option><option value="eco">Eco (prueba)</option></select></label>
+<label class="any">Indicativo<input name="callsign" maxlength="10" autocapitalize="characters" autocomplete="off"></label>
+<div id="dmr"><div class="two"><label>Servidor DMR<input name="dmr_server" maxlength="63" autocapitalize="off" autocomplete="off" placeholder="7141.adn.systems"></label>
+<label>Puerto<input name="dmr_port" inputmode="numeric"></label></div>
+<label>ID de DMR (7 cifras, o 9 con el número de equipo)<input name="dmr_id" inputmode="numeric"></label>
+<label>Clave del servidor<input type="password" name="dmr_password" maxlength="63" autocomplete="new-password"></label>
+<div class="two"><label>TG<input name="dmr_tg" inputmode="numeric"></label>
+<label>Slot<select name="dmr_slot"><option>2</option><option>1</option></select></label></div>
+<label>Opciones («auto» pide el TG; «no» para BrandMeister)<input name="dmr_options" maxlength="127" autocapitalize="off" autocomplete="off"></label></div>
+<div id="ysf"><div class="two"><label>Reflector YSF<input name="ysf_server" maxlength="63" autocapitalize="off" autocomplete="off"></label>
+<label>Puerto<input name="ysf_port" inputmode="numeric"></label></div>
+<label>DG-ID (0 si no hay salas)<input name="ysf_dgid" inputmode="numeric"></label></div>
+<label>Cambiar la contraseña de esta página (8 o más)<input type="password" name="web_password" maxlength="32" autocomplete="new-password" placeholder="sin cambios"></label>
+<button>Guardar</button><p id="note" role="status"></p></form></section>
+</main><script>
+const $=i=>document.getElementById(i),form=$('form');let logged=null;
+const api=async(u,b)=>{const r=await fetch('/api/'+u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});
+const j=await r.json();if(!r.ok)throw Error(j.error||r.status);return j};
+const put=(i,t,ok)=>{$(i).textContent=t;$(i).className=ok==null?'':ok?'ok':'bad'};
+const NAMES={'app-dmr':'APP DMR','app-ysf':'APP YSF',eco:'Eco (prueba)'};
+const which=()=>{const m=form.mode.value;$('dmr').hidden=m!='app-dmr';$('ysf').hidden=m!='app-ysf';form.querySelector('.any').hidden=m=='eco'};
+form.mode.onchange=which;
+async function load(){const s=await api('settings');for(const k in s)if(form[k])form[k].value=s[k]||(k=='dmr_id'||k=='dmr_tg'?'':s[k]);
+form.dmr_password.placeholder=s.dmr_password_set?'guardada; vacía la deja igual':'';form.dmr_password.value=form.web_password.value='';which()}
+async function tick(){try{const s=await api('status');
+put('state',s.talker?'Habla '+s.talker:s.sending?'Transmitiendo a la red':s.state=='app'?'Habla la app':s.state=='telefono'?'Enviando a la app':'Libre');
+$('detail').textContent=s.mode=='eco'?'Devuelve a la app lo que oye':s.online?'':s.problem;
+put('mode',NAMES[s.mode]);put('net',s.mode=='eco'?'no se usa':s.online?'conectado':'sin conexión',s.mode=='eco'?null:s.online);
+put('phone',!s.phone?'sin conectar':!s.keyboard?'falta el teclado':'conectado',s.phone&&s.keyboard);put('inet',s.internet?'bien':'sin respuesta',s.internet);
+if(logged!=s.logged){logged=s.logged;$('enter').hidden=!!logged;$('config').hidden=$('out').hidden=!logged;if(logged)load()}
+}catch(e){put('state','Sin respuesta');$('detail').textContent='La placa no contesta'}setTimeout(tick,1000)}
+$('login').onsubmit=async e=>{e.preventDefault();$('why').textContent='';try{await api('login',{password:e.target.password.value});e.target.reset()}catch(x){$('why').textContent=x.message}};
+$('out').onclick=()=>api('logout',{});
+form.onsubmit=async e=>{e.preventDefault();try{await api('settings',Object.fromEntries(new FormData(form)));await load();put('note','Guardado',true)}catch(x){put('note',x.message,false)}};
+tick();
+</script></body></html>

@@ -1,8 +1,12 @@
-/* La voz por el AMBE3000: al grabar se codifica y al repetir se decodifica. */
+/* La voz por el AMBE3000. En medio hay una cola circular de tramas AMBE:
+ *   eco:       se graba (codificar) y luego se repite (decodificar)
+ *   app a red: se graba, y voice_take() las va sacando
+ *   red a app: voice_put() las mete, y se repiten */
 #include <inttypes.h>
 #include <math.h>
 #include <string.h>
 
+#include "ambe_bits.h"
 #include "audio.h"
 #include "board.h"
 #include "driver/uart.h"
@@ -14,6 +18,13 @@
 #include "freertos/task.h"
 #include "voice.h"
 
+#if CONFIG_SIMULATOR                      /* bt_sim.c */
+int sim_write(int port, const void *data, size_t n);
+int sim_read(int port, void *data, size_t n, int wait);
+#define uart_write_bytes sim_write
+#define uart_read_bytes sim_read
+#endif
+
 #define PORT UART_NUM_2
 #define BAUD 460800
 #define MAX_FRAMES (30 * 50)              /* 30 s ocupan 13,5 KB */
@@ -24,7 +35,11 @@
 static const char *TAG = "ambe";
 
 static uint8_t ambe[MAX_FRAMES][DV3K_BYTES];
-static volatile int stored, sent, got;    /* codificadas; pedidas; oidas */
+/* cuentas desde voice_clear(): tramas en la cola; sacadas; oidas */
+static volatile int stored, sent, got;
+static int stale;                         /* en el chip, de la voz anterior */
+static volatile bool more;                /* la red sigue hablando */
+static int wash;                          /* tramas para limpiar el chip */
 static int accepted;                      /* tramas grabadas, aun sin codificar */
 static volatile bool replaying;
 static StreamBufferHandle_t waiting, ready;
@@ -98,7 +113,7 @@ static bool start_chip(void)
                          (char *)version + 1);
             }
             shown = true;
-            inside = silent = 0;
+            inside = silent = stale = 0;
             return true;
         }
     }
@@ -109,8 +124,8 @@ static void handle(size_t n)
 {
     int16_t pcm[FRAME];
     bool speech = dv3k_get_speech(parser.buf, n, pcm);
-    uint8_t *slot = ambe[stored < MAX_FRAMES ? stored : 0];
-    if (!speech && !dv3k_get_channel(parser.buf, n, slot)) {
+    uint8_t coded[DV3K_BYTES];
+    if (!speech && !dv3k_get_channel(parser.buf, n, coded)) {
         return;
     }
     if (inside) {
@@ -123,8 +138,11 @@ static void handle(size_t n)
     }
     silent = 0;
     heard_at = esp_timer_get_time();
-    if (!speech) {
-        stored = stored + (stored < MAX_FRAMES);
+    if (stale) {
+        stale--;
+    } else if (!speech) {
+        memcpy(ambe[stored % MAX_FRAMES], coded, sizeof(coded));
+        stored = stored + 1;
     } else if (replaying) {
         if (xStreamBufferSend(ready, pcm, sizeof(pcm), 0) != sizeof(pcm)) {
             gaps++;                       /* no cupo entera */
@@ -160,12 +178,14 @@ void voice_tick(void)
     }
     if (inside && esp_timer_get_time() - heard_at > 200000) {
         lost += inside;
-        if (replaying) {                  /* no esperarlas para siempre */
-            got = got + inside;
-        } else {
-            accepted -= inside;
+        if (inside > stale) {             /* no esperarlas para siempre */
+            if (replaying) {
+                got = got + inside - stale;
+            } else {
+                accepted -= inside - stale;
+            }
         }
-        inside = 0;
+        inside = stale = 0;
         if (++silent >= 5) {
             ESP_LOGE(TAG, "el chip no contesta: lo reinicio");
             alive = start_chip();
@@ -179,12 +199,16 @@ void voice_tick(void)
         if (xStreamBufferBytesAvailable(waiting) >= sizeof(pcm)) {
             xStreamBufferReceive(waiting, pcm, sizeof(pcm), 0);
             into_chip(dv3k_speech(packet, pcm));
+        } else if (replaying && wash) {
+            wash--;
+            stale++;                      /* su sonido no se usa */
+            into_chip(dv3k_channel(packet, AMBE_SILENCE));
         } else if (replaying && stored >= accepted && sent < stored &&
                    /* que quepa entera: Bluetooth se lleva trozos sueltos */
                    (sent - got + 1) * sizeof(pcm) +
                            xStreamBufferBytesAvailable(ready) <=
                        AHEAD * sizeof(pcm)) {
-            into_chip(dv3k_channel(packet, ambe[sent]));
+            into_chip(dv3k_channel(packet, ambe[sent % MAX_FRAMES]));
             sent = sent + 1;
         } else {
             break;
@@ -194,7 +218,9 @@ void voice_tick(void)
 
 void voice_clear(void)
 {
-    replaying = false;
+    replaying = more = false;
+    wash = 0;
+    stale = inside;
     stored = accepted = sent = got = 0;
     xStreamBufferReset(waiting);
     xStreamBufferReset(ready);
@@ -202,7 +228,7 @@ void voice_clear(void)
 
 bool voice_record(const int16_t *x)
 {
-    if (accepted >= MAX_FRAMES) {
+    if (accepted - sent >= MAX_FRAMES) {
         return false;
     }
     if (xStreamBufferSend(waiting, x, 2 * FRAME, 0) == 2 * FRAME) {
@@ -210,7 +236,7 @@ bool voice_record(const int16_t *x)
     } else {
         lost++;
     }
-    return accepted < MAX_FRAMES;
+    return accepted - sent < MAX_FRAMES;
 }
 
 float voice_recorded(void)
@@ -220,23 +246,53 @@ float voice_recorded(void)
 
 void voice_replay(void)
 {
-    sent = got = 0;
-    xStreamBufferReset(ready);
+    wash = 2;                             /* que olvide la voz anterior */
     replaying = true;
+}
+
+bool voice_take(uint8_t *out)
+{
+    if (sent >= stored) {
+        return false;
+    }
+    memcpy(out, ambe[sent % MAX_FRAMES], DV3K_BYTES);
+    sent = sent + 1;
+    return true;
+}
+
+bool voice_coming(void)
+{
+    return accepted > stored;
+}
+
+bool voice_put(const uint8_t *in)
+{
+    if (stored - sent >= MAX_FRAMES) {
+        return false;
+    }
+    memcpy(ambe[stored % MAX_FRAMES], in, DV3K_BYTES);
+    stored = stored + 1;
+    accepted++;
+    return true;
+}
+
+void voice_more(bool on)
+{
+    more = on;
 }
 
 void voice_mic(int16_t *x, int n)
 {
     size_t have = xStreamBufferReceive(ready, x, 2 * n, 0);
     memset((uint8_t *)x + have, 0, 2 * n - have);
-    if (have < 2u * n && got < stored) {
+    if (have < 2u * n && (more || got < stored)) {
         gaps++;
     }
 }
 
 bool voice_played(void)
 {
-    return !alive || (stored >= accepted && got >= stored &&
+    return !alive || (!more && stored >= accepted && got >= stored &&
                       xStreamBufferBytesAvailable(ready) == 0);
 }
 
@@ -292,6 +348,16 @@ static void self_test(void)
              "vuelve a %.0f", frames, 10 * log10f(in / 50),
              frames && out > 0 ? 10 * log10f(out / frames) : NO_LEVEL);
     voice_status();
+    voice_clear();
+    /* que el codificador olvide la vocal: si no, asoma en la primera voz */
+    memset(x, 0, sizeof(x));
+    for (int f = 0; f < 3; f++) {
+        voice_record(x);
+    }
+    for (int i = 0; i < 40 && voice_coming(); i++) {
+        voice_tick();
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
     voice_clear();
 }
 

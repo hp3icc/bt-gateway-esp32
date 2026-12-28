@@ -15,5 +15,8 @@ for tipo in devkit devkit-cvsd zum zum-cvsd; do
         -DSDKCONFIG_DEFAULTS="sdkconfig.defaults$extra" build
     (cd "build-$tipo" && python -m esptool --chip esp32 merge-bin \
         -o "../firmware/bt-gateway-esp32-$version-$tipo.bin" @flash_args)
+    # solo el programa, para 0x10000: conserva los ajustes y el telefono
+    [[ $tipo != zum ]] || cp "build-$tipo/bt-gateway-esp32.bin" \
+        "firmware/bt-gateway-esp32-$version-$tipo-actualizar.bin"
 done
 (cd firmware && sha256sum ./*.bin > sha256.txt)

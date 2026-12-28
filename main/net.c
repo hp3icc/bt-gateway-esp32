@@ -12,8 +12,11 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_random.h"
+#include "link.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
+#include "mbedtls/sha256.h"
 
 static const char *TAG = "red";
 
@@ -39,7 +42,7 @@ static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
     const ip_event_got_ip_t *e = data;
     esp_ip4addr_ntoa(&e->ip_info.ip, address, sizeof(address));
     has_ip = true;
-    ESP_LOGI(TAG, "direccion %s", address);
+    ESP_LOGI(TAG, "direccion %s: ajustes en http://%s", address, address);
 }
 
 /* Pregunta la hora: UDP de ida y vuelta por Internet, como DMR y YSF */
@@ -67,20 +70,89 @@ static int ask_time(void)
     return result;
 }
 
-static void probe(void *arg)
+/* Buscar un nombre puede tardar segundos: lo hace esta tarea, no la de voz */
+static char wanted[64];
+static uint32_t found_ip;
+static volatile int found;                /* 0: buscando */
+static volatile bool looking;
+static TaskHandle_t helper;
+
+int link_resolve(const char *host, uint32_t *ip)
 {
-    for (;;) {
+    if (!has_ip || !helper) {
+        return 0;                         /* aun sin red */
+    }
+    if (!looking) {
+        snprintf(wanted, sizeof(wanted), "%s", host);
+        found = 0;
+        looking = true;
+        xTaskNotifyGive(helper);
+        return 0;
+    }
+    if (!found) {
+        return 0;
+    }
+    looking = false;
+    *ip = found_ip;
+    return strcmp(wanted, host) ? 0 : found;   /* era para otro: otra vez */
+}
+
+static void look_up(void)
+{
+    struct addrinfo hint = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM};
+    struct addrinfo *a = NULL;
+    int result = -1;
+    if (getaddrinfo(wanted, NULL, &hint, &a) == 0 && a) {
+        found_ip = ((struct sockaddr_in *)a->ai_addr)->sin_addr.s_addr;
+        result = 1;
+        freeaddrinfo(a);
+    }
+    found = result;
+}
+
+uint32_t link_random(void)
+{
+    return esp_random();
+}
+
+void link_sha256(const uint8_t *data, size_t n, uint8_t out[32])
+{
+    mbedtls_sha256(data, n, out, 0);
+}
+
+bool net_internet(void)
+{
+    return has_ip && round_trip >= 0;
+}
+
+const char *net_address(void)
+{
+    return has_ip ? address : "";
+}
+
+static void helper_task(void *arg)
+{
+    for (int64_t next = 0;;) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
+        if (looking && !found) {
+            look_up();
+        }
         if (!has_ip) {
-            vTaskDelay(pdMS_TO_TICKS(500));
+            next = 0;
             continue;
         }
+        if (esp_timer_get_time() < next) {
+            continue;
+        }
+        int before = round_trip;
         round_trip = ask_time();
-        if (round_trip >= 0) {
+        if (round_trip >= 0 && before < 0) {
             ESP_LOGI(TAG, "Internet contesta por UDP en %d ms", round_trip);
-        } else {
+        } else if (round_trip < 0) {
             ESP_LOGW(TAG, "Internet no contesta por UDP");
         }
-        vTaskDelay(pdMS_TO_TICKS(round_trip >= 0 ? 120000 : 15000));
+        next = esp_timer_get_time() +
+               (round_trip >= 0 ? 120 : 15) * 1000000LL;
     }
 }
 
@@ -109,6 +181,14 @@ void net_start(void)
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+#if CONFIG_SIMULATOR                      /* la tarjeta de red de QEMU */
+    eth_mac_config_t mac_config = ETH_MAC_DEFAULT_CONFIG();
+    eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
+    phy_config.autonego_timeout_ms = 100;
+    esp_eth_config_t config = ETH_DEFAULT_CONFIG(
+        esp_eth_mac_new_openeth(&mac_config),
+        esp_eth_phy_new_dp83848(&phy_config));
+#else
     spi_bus_config_t bus = {.mosi_io_num = SPI_MOSI, .miso_io_num = SPI_MISO,
                             .sclk_io_num = SPI_SCLK, .quadwp_io_num = -1,
                             .quadhd_io_num = -1};
@@ -127,6 +207,7 @@ void net_start(void)
     esp_eth_config_t config = ETH_DEFAULT_CONFIG(
         esp_eth_mac_new_w5500(&w5500, &mac_config),
         esp_eth_phy_new_w5500(&phy_config));
+#endif
     esp_eth_handle_t eth = NULL;
     if (esp_eth_driver_install(&config, &eth) != ESP_OK) {
         ESP_LOGE(TAG, "el W5500 no contesta");
@@ -146,5 +227,5 @@ void net_start(void)
                                                on_ip, NULL));
     ESP_ERROR_CHECK(esp_eth_start(eth));
     ESP_LOGI(TAG, "W5500 listo");
-    xTaskCreatePinnedToCore(probe, "red", 4096, NULL, 4, NULL, 1);
+    xTaskCreatePinnedToCore(helper_task, "red", 4096, NULL, 4, &helper, 1);
 }

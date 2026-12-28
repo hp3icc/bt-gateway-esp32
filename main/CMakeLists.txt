@@ -1,10 +1,21 @@
-set(srcs "main.c" "bt.c" "audio.c")
+set(srcs "main.c" "audio.c")
+if(CONFIG_SIMULATOR)
+    list(APPEND srcs "bt_sim.c")
+else()
+    list(APPEND srcs "bt.c")
+endif()
 if(CONFIG_BOARD_ZUM)
-    list(APPEND srcs "voice_ambe.c" "dv3k.c" "net.c")
+    list(APPEND srcs "voice_ambe.c" "dv3k.c" "net.c" "link.c" "settings.c"
+                     "store.c" "web.c" "dmr_frames.c" "ysf_frames.c"
+                     "ambe_bits.c")
+    set(embed "index.html")
 else()
     list(APPEND srcs "voice_pcm.c")
 endif()
 idf_component_register(SRCS ${srcs} INCLUDE_DIRS "."
+                       EMBED_TXTFILES ${embed}
                        PRIV_REQUIRES bt nvs_flash driver esp_timer esp_app_format
-                                     esp_eth esp_netif esp_event lwip)
-target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter)
+                                     esp_eth esp_netif esp_event lwip
+                                     esp_http_server json mbedtls)
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter
+                       -Wno-missing-field-initializers)
