@@ -62,15 +62,18 @@ int gpio_get_level(int pin) { return pin == BUTTON ? !button : 1; }
 
 struct stream {
     uint8_t d[8192];
-    size_t n;
+    size_t n, size;                       /* lo que cabe, como en la placa */
 };
 StreamBufferHandle_t xStreamBufferCreate(size_t size, size_t t)
 {
-    return calloc(1, sizeof(struct stream));
+    StreamBufferHandle_t s = calloc(1, sizeof(struct stream));
+    assert(size <= sizeof(s->d));
+    s->size = size;
+    return s;
 }
 size_t xStreamBufferSend(StreamBufferHandle_t s, const void *p, size_t n, int w)
 {
-    n = n > sizeof(s->d) - s->n ? sizeof(s->d) - s->n : n;
+    n = n > s->size - s->n ? s->size - s->n : n;
     memcpy(s->d + s->n, p, n);
     s->n += n;
     return n;
@@ -97,7 +100,7 @@ static struct {
     size_t n;
     int at;
 } replies[8];
-static int first, count_r, busy_until;
+static int first, count_r, busy_until, chip_ms = 3;
 
 int uart_write_bytes(int port, const void *data, size_t n)
 {
@@ -117,7 +120,9 @@ int uart_write_bytes(int port, const void *data, size_t n)
     ssize_t got_n = recv(s, replies[(first + count_r) % 8].d, DV3K_MAX, 0);
     if (got_n > 0) {
         int begin = busy_until > clock_ms ? busy_until : clock_ms;
-        busy_until = begin + n / 46 + 9;
+        /* medido en la placa: unos 15 ms al codificar y 10 al decodificar,
+         * contando el puerto serie */
+        busy_until = begin + n / 46 + chip_ms;
         replies[(first + count_r) % 8].n = got_n;
         replies[(first + count_r) % 8].at = busy_until + got_n / 46;
         count_r++;
@@ -191,12 +196,14 @@ void vTaskDelay(int ms)
                                    (clock_ms * 8 + i) / RATE);
             }
             on_phone_audio(x, 80, bt.sco);
-            if (bt.sco) {
-                on_mic_needed(x, 80);
-                if (key && mic_n + 80 <= (int)(sizeof(mic) / 2)) {
-                    memcpy(mic + mic_n, x, sizeof(x));
-                    mic_n += 80;
-                }
+        }
+        /* mSBC: 60 muestras cada 7,5 ms */
+        if (bt.sco && (clock_ms % 15 == 0 || clock_ms % 15 == 7)) {
+            int16_t x[60];
+            on_mic_needed(x, 60);
+            if (key && mic_n + 60 <= (int)(sizeof(mic) / 2)) {
+                memcpy(mic + mic_n, x, sizeof(x));
+                mic_n += 60;
             }
         }
     }

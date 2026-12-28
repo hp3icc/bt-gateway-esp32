@@ -126,7 +126,9 @@ static void handle(size_t n)
     if (!speech) {
         stored = stored + (stored < MAX_FRAMES);
     } else if (replaying) {
-        xStreamBufferSend(ready, pcm, sizeof(pcm), 0);
+        if (xStreamBufferSend(ready, pcm, sizeof(pcm), 0) != sizeof(pcm)) {
+            gaps++;                       /* no cupo entera */
+        }
         got = got + 1;
     }
 }
@@ -178,8 +180,10 @@ void voice_tick(void)
             xStreamBufferReceive(waiting, pcm, sizeof(pcm), 0);
             into_chip(dv3k_speech(packet, pcm));
         } else if (replaying && stored >= accepted && sent < stored &&
-                   sent - got + (int)(xStreamBufferBytesAvailable(ready) /
-                                      sizeof(pcm)) < AHEAD) {
+                   /* que quepa entera: Bluetooth se lleva trozos sueltos */
+                   (sent - got + 1) * sizeof(pcm) +
+                           xStreamBufferBytesAvailable(ready) <=
+                       AHEAD * sizeof(pcm)) {
             into_chip(dv3k_channel(packet, ambe[sent]));
             sent = sent + 1;
         } else {
