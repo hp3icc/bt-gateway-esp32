@@ -1,0 +1,2 @@
+# Variante con la voz Bluetooth sencilla (CVSD, 8 kHz)
+CONFIG_BT_HFP_WBS_ENABLE=n

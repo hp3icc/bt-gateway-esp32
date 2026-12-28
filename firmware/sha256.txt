@@ -1,0 +1,2 @@
+dad2b07b603e59596ba9f8df7f40f30974173fe75353a860fff2a4a3a49156c3  ./bt-gateway-esp32-0.1.0-cvsd.bin
+93cb1d7aa2927d4301a7ac3aae8c67e5a3d2ca902c5a92fab6e947fdcc9f0e85  ./bt-gateway-esp32-0.1.0-msbc.bin
