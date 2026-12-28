@@ -17,6 +17,10 @@ static const char *TAG = "pantalla";
 static i2c_master_dev_handle_t dev;
 static int offset;                        /* la SH1106 tiene 132 columnas */
 
+#if CONFIG_SIMULATOR                      /* fingida: la tarea si se prueba */
+#define i2c_master_transmit(d, data, n, ms) ((void)(d), (void)(data), ESP_OK)
+#endif
+
 static bool command(const uint8_t *c, size_t n)
 {
     uint8_t out[32] = {0x00};
@@ -32,6 +36,9 @@ static bool turn(bool rotated)
 
 static bool begin(void)
 {
+#if CONFIG_SIMULATOR
+    return true;
+#endif
     static const uint8_t INIT[] = {
         0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0x8D, 0x14,
         0xDA, 0x12, 0x81, 0xCF, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6};

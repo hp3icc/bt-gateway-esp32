@@ -400,7 +400,8 @@ void link_voice_end(void)
 /* --------------------------------------------------- lo que pide la web */
 static SemaphoreHandle_t lock;
 static struct settings saved;             /* con el candado */
-static struct gateway_status shown;
+/* la pantalla y la web preguntan antes de que haya un primer estado */
+static struct gateway_status shown = {.state = "libre"};
 static volatile bool new_settings;
 
 void gateway_get(struct gateway_status *o)
