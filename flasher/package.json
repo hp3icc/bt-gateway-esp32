@@ -1,0 +1,10 @@
+{
+  "name": "bt-gateway-esp32-flasher",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "esbuild": "0.25.12",
+    "esptool-js": "0.6.0",
+    "js-md5": "0.8.3"
+  }
+}

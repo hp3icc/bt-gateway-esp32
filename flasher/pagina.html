@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Instalar bt-gateway-esp32</title><link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--fg:#1b2430;--bg:#f3f5f8;--card:#fff;--line:#d5dbe3;--soft:#5b6878;--ok:#15803d;--bad:#b42318;--main:#1d4ed8}
+@media(prefers-color-scheme:dark){:root{--fg:#e6ebf2;--bg:#10151c;--card:#1a212b;--line:#334050;--soft:#9aa8b8;--ok:#4ade80;--bad:#ff8a7a;--main:#3b6ef0}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:640px;margin:auto;padding:24px 16px 48px}h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:0 0 6px}
+p{margin:0 0 12px}.soft{color:var(--soft)}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-top:16px}
+button{font:inherit;font-weight:600;padding:11px 18px;border:0;border-radius:8px;background:var(--main);color:#fff;cursor:pointer}
+button.plain{background:none;color:var(--main);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--main);outline-offset:2px}.row{display:flex;gap:10px;flex-wrap:wrap}
+label{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px}input[type=file]{font:inherit;max-width:100%;margin-bottom:12px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0}dt{color:var(--soft)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.ok{color:var(--ok)}.bad{color:var(--bad)}#status{position:sticky;top:0;z-index:1}#said{margin:0;min-height:1.5em;font-weight:600}
+progress{width:100%;height:10px;margin-top:10px;accent-color:var(--main)}[hidden]{display:none!important}ol{margin:0;padding-left:20px}
+</style></head><body><main>
+<h1>bt-gateway-esp32</h1>
+<p class="soft">Versión @VERSION@ para ZUM AMBE. Une una app PTT de Android con DMR o YSF.</p>
+<section id="status"><p id="said" role="status">Conecta la ZUM AMBE por USB a este PC.</p><progress id="bar" max="1" hidden></progress>
+<p style="margin:14px 0 0"><button id="connect">Conectar la placa</button></p></section>
+<div id="work" hidden>
+<section><h2>Tu placa</h2><dl><dt>Firmware actual</dt><dd id="now"></dd><dt>Identificador</dt><dd id="mac"></dd></dl></section>
+<section><h2>1. Guardar una copia</h2><p class="soft" id="copyof"></p><button id="backup" class="plain">Guardar copia</button></section>
+<section><h2>2. Instalar bt-gateway-esp32</h2>
+<label id="need"><input type="checkbox" id="have"> <span>Ya tengo guardada una copia del firmware original de esta placa</span></label>
+<div class="row"><button id="update">Actualizar y conservar ajustes</button><button id="install">Instalar desde cero</button></div></section>
+<section><h2>Volver al firmware original</h2><p class="soft">Elige la copia que guardaste. El archivo no sale de este PC.</p>
+<input type="file" id="file" accept=".bin" aria-label="Copia del firmware original"><br><button id="restore" class="plain">Restaurar la copia</button></section>
+</div>
+<section><h2>Antes de empezar</h2><ol class="soft"><li>Usa Chrome o Edge en un PC. No sirve un teléfono.</li>
+<li>Cierra cualquier consola que esté usando la placa.</li>
+<li>No desconectes el USB mientras trabaja. Si se corta, repite el paso: la placa se puede volver a grabar.</li></ol></section>
+<p class="soft" style="margin-top:20px;font-size:.88rem">Software libre, GPL-3.0. Usa <span>esptool-js</span> de Espressif (Apache-2.0) y js-md5 (MIT). Mientras tenga este firmware, la placa no funciona como servidor AMBE.</p>
+</main>
+<script id="firmware" type="text/plain">@FIRMWARE@</script>
+<script>@SCRIPT@</script>
+</body></html>

@@ -15,6 +15,12 @@ pruebas en un PC, pero **aún no se han probado en la placa**.
 El de actualizar conserva los ajustes y el teléfono emparejado. Los que terminan en `-cvsd` usan la voz Bluetooth sencilla: solo
 hacen falta si la voz se corta.
 
+## Desde el navegador
+
+`docs/index.html` es un flasheador en un solo archivo, con el firmware dentro. Ábrelo con **Chrome o Edge en un PC**, con la ZUM AMBE
+conectada por USB. Permite guardar una copia del firmware original, instalar, actualizar conservando los ajustes y restaurar esa
+copia. Ningún archivo sale del PC. Lo que sigue es lo mismo, desde la consola.
+
 ## ZUM AMBE: primero, la copia de seguridad
 
 Grabar este firmware **borra el que trae la placa**. Guarda antes una copia, desde Linux o una Raspberry:
@@ -175,7 +181,8 @@ gcc -Imain tests/test_screen.c main/{screen,settings}.c -o /tmp/p && /tmp/p
 python3 tests/test_link.py
 ```
 
-`tests/test_bt.c` prueba el emparejamiento con las cabeceras de ESP-IDF; la orden está al comienzo del archivo.
+El flasheador se crea con `./flasher/construir.sh`, después de compilar; `tests/test_flasher.py` lo prueba en Chromium contra un ESP32
+emulado. `tests/test_bt.c` prueba el emparejamiento con las cabeceras de ESP-IDF; la orden está al comienzo del archivo.
 
 La que lleva `CONFIG_BOARD_ZUM` necesita un AMBEServer en el puerto UDP 2460 del mismo equipo, por ejemplo el de emu-ambe-neo:
 `ambeserver -s 2460 -m 4`. `tests/test_qemu.py` prueba el firmware entero en el emulador QEMU de Espressif, compilado con
