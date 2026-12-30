@@ -115,7 +115,16 @@ async function write(address, data, label, eraseAll = false) {
 }
 
 async function finish(message) {
-  await loader.after("hard_reset");
+  // reinicio automatico para que arranque con el firmware nuevo
+  try { await loader.after("hard_reset"); } catch (e) { console.warn(e); }
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {                                   // refuerzo del reset por DTR/RTS
+    await transport.setDTR(false); await transport.setRTS(true);
+    await nap(120);
+    await transport.setDTR(true); await transport.setRTS(false);
+    await nap(120);
+    await transport.setDTR(false);
+  } catch (e) { console.warn(e); }
   await release();
   say(message, "ok");
 }
