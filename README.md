@@ -1,6 +1,6 @@
 # bt-gateway-esp32
 
-Versión de [bt-gateway](https://github.com/hp3icc/bt-gateway) para ESP32, sin Raspberry: une una app PTT de Android con DMR o YSF.
+Pasarela para ESP32, sin Raspberry: une una app PTT de Android con DMR o YSF.
 
 **Instalar desde el navegador: <https://hp3icc.github.io/bt-gateway-esp32/>** (Chrome o Edge, en un PC)
 
